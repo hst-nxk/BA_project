@@ -250,6 +250,35 @@ temporal = {"silhouette_train": M.internal_scores(X, lab)["silhouette"],
 temporal
 
 # %% [markdown]
+# **Independence check.** The hold-out is a new *cohort*, but some 2014J learners had already enrolled in an earlier
+# presentation (repeat or additional modules), so they are not new *people*. We repeat the check on learners never
+# seen in training, and give a 95% interval for the agreement by resampling learners (cluster bootstrap: all
+# enrollments of a learner are drawn together; the two fitted partitions are held fixed, so the interval reflects
+# which learners happen to be in the cohort).
+
+# %%
+new_mask = ~mon.id_student.isin(set(feat.loc[feat.split == "train", "id_student"])).to_numpy()
+km_new = KMeans(K, n_init=20, random_state=C.SEED).fit(Xm[new_mask])
+ari_new = float(adjusted_rand_score(lab_m_frozen[new_mask], km_new.labels_))
+
+def cluster_boot_ari(a, b, groups, n_boot=1000, seed=C.SEED):
+    rng = np.random.default_rng(seed)
+    uniq, inv = np.unique(groups, return_inverse=True)
+    rows_by_g = np.split(np.argsort(inv, kind="stable"), np.cumsum(np.bincount(inv))[:-1])
+    out = []
+    for _ in range(n_boot):
+        idx = np.concatenate([rows_by_g[g] for g in rng.integers(0, len(uniq), len(uniq))])
+        out.append(adjusted_rand_score(a[idx], b[idx]))
+    return np.percentile(out, [2.5, 97.5]).round(3).tolist()
+
+temporal_ci = {"enrollments_2014J": int(len(mon)), "learners_2014J": int(mon.id_student.nunique()),
+               "enrollments_of_learners_seen_in_training": int((~new_mask).sum()),
+               "ari_frozen_vs_refit_ci95": cluster_boot_ari(lab_m_frozen, km_m.labels_, mon.id_student.to_numpy()),
+               "ari_new_learners_only": ari_new,
+               "ari_new_learners_only_ci95": cluster_boot_ari(lab_m_frozen[new_mask], km_new.labels_, mon.id_student.to_numpy()[new_mask])}
+temporal_ci
+
+# %% [markdown]
 # ### 6c. Robustness: does the segmentation depend on the synthetic fields?
 # Re-cluster using only the six OULAD features and compare with the full model (ARI). Moderate-to-high agreement
 # means the synthetic fields *refine* the real structure rather than create it.
@@ -352,7 +381,7 @@ U.save_metrics("m5", {"hopkins": H, "k_selected": K, "k_elbow": kel, "k_table": 
                       "hierarchical": hc.round(4).to_dict("records"), "ari_ward_vs_kmeans": ari_ward_km,
                       "dbscan_best": {"eps": eps_b, "min_pts": mp_b, "noise_share": float(np.mean(db_lab == -1)),
                                       "n_clusters": len(set(db_lab) - {-1})},
-                      "algorithm_comparison": algo.round(4).to_dict("records"), "temporal": temporal, "robustness": robust,
+                      "algorithm_comparison": algo.round(4).to_dict("records"), "temporal": temporal, "temporal_ci": temporal_ci, "robustness": robust,
                       "external": ext, "surrogate_acc_test": acc_te, "surrogate_acc_2014J": acc_2014J,
                       "persona_by_cluster": {str(k): v for k, v in persona_by_cluster.items()},
                       "segment_sizes": sizes.to_dict("records"), "silhouette_by_cluster": sil_c.round(4).reset_index().to_dict("records"), "silhouette_negative_overall": sil_neg_overall,

@@ -226,6 +226,51 @@ for D in (10, 14, 28):
                     "precision": tp / len(flagged), "recall": tp / int((mon_.persona == "Non-starters").sum())})
 ns_timing = pd.DataFrame(ns_rows).round(3); U.save_table(ns_timing, "m6_non_starter_timing"); ns_timing
 
+# %% [markdown]
+# ### Uncertainty of the headline numbers
+# The unit of analysis is the **enrollment** (learner × module × presentation), but 3,538 learners have more than one
+# enrollment, so enrollments are not fully independent. All 95% intervals below therefore use a **cluster bootstrap
+# over learners** (1,000 resamples; all enrollments of a sampled learner are kept together). The classifier is held
+# fixed, so the intervals describe sampling variability of the evaluation cohort, not of training.
+
+# %%
+def cluster_boot(df, stat, group="id_student", n_boot=1000, seed=C.SEED):
+    rng = np.random.default_rng(seed)
+    codes, uniq = pd.factorize(df[group])
+    order = np.argsort(codes, kind="stable")
+    rows_by_g = np.split(order, np.cumsum(np.bincount(codes))[:-1])
+    vals = []
+    for _ in range(n_boot):
+        idx = np.concatenate([rows_by_g[g] for g in rng.integers(0, len(uniq), len(uniq))])
+        vals.append(stat(df.iloc[idx]))
+    return np.percentile(np.array(vals), [2.5, 97.5], axis=0)
+
+# (a) pass rate per segment, all four cohorts
+pr = seg.assign(passed=seg.final_result.isin(["Pass", "Distinction"]).astype(float))
+pr_stat = lambda d: d.groupby("persona").passed.mean().reindex(PERSONAS).to_numpy()
+pr_ci = cluster_boot(pr, pr_stat)
+pass_ci = pd.DataFrame({"persona": PERSONAS, "enrollments": pr.persona.value_counts().reindex(PERSONAS).to_numpy(),
+                        "pass_rate": pr_stat(pr), "ci95_low": pr_ci[0], "ci95_high": pr_ci[1]}).round(3)
+U.save_table(pass_ci, "m6_pass_rate_ci"); pass_ci
+
+# %%
+# (b) day-28 early warning on 2014J: both models, their paired difference, and learners never seen in training
+ev = te_[C.KEY + ["persona"]].assign(pred=pred, pred_real=pred_real).reset_index(drop=True)
+def ew_stat(d):
+    b_all = balanced_accuracy_score(d.persona, d.pred); b_real = balanced_accuracy_score(d.persona, d.pred_real)
+    r = lambda col: ((d[col] == "At-risk Disengaged") & (d.persona == "At-risk Disengaged")).sum() / max((d.persona == "At-risk Disengaged").sum(), 1)
+    return np.array([b_all, b_real, b_all - b_real, r("pred"), r("pred_real")])
+ew_ci = cluster_boot(ev, ew_stat)
+seen = set(seg.loc[seg.split == "train", "id_student"])
+ev_new = ev[~ev.id_student.isin(seen)]
+ew_ci_tab = pd.DataFrame({"metric": ["balanced accuracy, all inputs", "balanced accuracy, OULAD-only inputs",
+                                     "difference (all − OULAD-only)", "At-risk recall, all inputs", "At-risk recall, OULAD-only"],
+                          "estimate": ew_stat(ev), "ci95_low": ew_ci[0], "ci95_high": ew_ci[1],
+                          "new_learners_only": ew_stat(ev_new)}).round(3)
+U.save_table(ew_ci_tab, "m6_early_warning_ci")
+print(f"2014J: {len(ev):,} enrollments, {ev.id_student.nunique():,} learners; never seen in training: {len(ev_new):,} enrollments")
+ew_ci_tab
+
 # %%
 cm = pd.DataFrame(confusion_matrix(te_.persona, pred, labels=PERSONAS), index=PERSONAS, columns=PERSONAS)
 fig, ax = plt.subplots(1, 2, figsize=(15, 5))
@@ -375,7 +420,7 @@ personas_json = {
 }
 (C.MODELS / "personas.json").write_text(json.dumps(personas_json, indent=2))
 U.save_metrics("m6", {"kpi": kpi.reset_index(names="persona").to_dict("records"), "fairness": fair.to_dict("records"),
-                      "early_warning_balanced_accuracy": ew_bacc, "early_warning_leakage_check": ew_check.to_dict(), "early_warning_report": rep.reset_index(names="class").to_dict("records"),
+                      "early_warning_balanced_accuracy": ew_bacc, "early_warning_leakage_check": ew_check.to_dict(), "early_warning_ci": ew_ci_tab.to_dict("records"), "pass_rate_ci": pass_ci.to_dict("records"), "early_warning_report": rep.reset_index(names="class").to_dict("records"),
                       "decision_ev": ev.round(3).to_dict("records"), "lp": {k: v for k, v in opt.items() if k != "allocation"},
                       "lp_allocation": alloc.to_dict("records"), "policy_comparison": kpi_cmp.to_dict("records"),
                       "first_month_clicks": first_month.to_dict(), "cohort_2014J": cohort})
