@@ -40,14 +40,24 @@ pd.DataFrame(MON.TRIGGERS, index=["threshold"]).T
 # | Atypical learners (beyond training p95 distance) | > 8% | > 15% | expected 5% by construction |
 # | Silhouette drop vs training | — | > 0.05 | structure weakening |
 #
+# | Multi-cohort trend | same segment moves in the same direction for 3 consecutive cohort steps, ≥ 5 pp in total | — | slow drift that no single batch reveals |
+#
 # **Decision rule:** ≥ 2 RED checks → **RE-CLUSTER** (retrain on recent cohorts, re-validate personas);
 # 1 RED or any AMBER → **INVESTIGATE**; otherwise **NO ACTION**.
 #
 # ## 1. Incoming cohort 2014J vs reference
+# The batch checks compare 2014J with the pooled training reference. The trend check also needs the segment shares of
+# the earlier cohorts (scored with the same frozen model), in time order.
 
 # %%
-s14 = MON.evaluate(model, ref, cur, train_sil, "2014J incoming cohort")
+PRIOR = ["2013B", "2013J", "2014B"]
+prior_shares = (seg[seg.code_presentation.isin(PRIOR)].groupby("code_presentation").persona
+                .value_counts(normalize=True).unstack(fill_value=0).loc[PRIOR])
+s14 = MON.evaluate(model, ref, cur, train_sil, "2014J", prior_shares=prior_shares)
 print("DECISION:", s14["decision"]); s14["checks"]
+
+# %%
+pd.DataFrame(s14["segment_trend"])
 
 # %%
 drift14 = pd.DataFrame(s14["feature_drift"]); U.save_table(drift14, "m7_drift_2014J"); drift14
@@ -61,9 +71,13 @@ ev14 = MON.evidently_report(ref[ref.active_day_fraction > 0], cur[cur.active_day
 pd.DataFrame(ev14["metrics"]).head(12)
 
 # %% [markdown]
-# **2014J verdict: NO ACTION.** All PSI values are below 0.10, segment shares move by less than 5 pp, the refitted
-# centroids sit 0.27 SD from production (below the 0.30 AMBER line) and 4.7% of learners are atypical — exactly the 5%
-# expected. Note that the KS test rejects "same distribution" for almost every feature (p < 0.05): with ~10,000
+# **2014J verdict: INVESTIGATE — because of the trend, not the batch.** Every single-batch check is GREEN: all PSI
+# values are below 0.10, segment shares move by less than 5 pp against the reference, the refitted centroids sit
+# 0.27 SD from production (below the 0.30 AMBER line) and 4.7% of learners are atypical — exactly the 5% expected.
+# The multi-cohort check, however, is AMBER: the Last-minute Crammer share has risen in three consecutive cohort steps
+# (26.4% → 34.4% → 34.7% → 37.7%, +11.3 pp in total). The model is still valid, so this is **not** a re-cluster: the
+# playbook action is an analyst review of why more learners concentrate their work on deadlines (assessment calendar,
+# course mix, workload) and a closer look at the next cohort. Note that the KS test rejects "same distribution" for almost every feature (p < 0.05): with ~10,000
 # learners per batch even negligible differences are "significant". That is why the triggers use **effect sizes**
 # (PSI, pp shifts, SD shifts) rather than p-values. Evidently, which uses the Wasserstein distance at this sample size,
 # flags 2 of 10 columns individually but not the dataset (share 0.2 < 0.5).
@@ -105,21 +119,21 @@ fig.tight_layout(); V.save(fig, "m7_stability_over_time"); plt.show()
 
 # %% [markdown]
 # The production segmentation is **stable across all four cohorts** (silhouette 0.19–0.22, atypical share 4–6%,
-# refit centroids within 0.15–0.36 SD). There is, however, a slow **trend**: the Consistent Achiever share falls from
-# 41% (2013B) to 29% (2014J) while Last-minute Crammers grow from 26% to 38%. Each cohort is within tolerance of the
-# pooled reference, but the trend means the next cohort could breach the 10 pp threshold. Monitoring therefore also
-# tracks the share series itself; the playbook asks for an investigation when the same segment moves in the same
-# direction for three consecutive cohorts.
+# refit centroids within 0.15–0.36 SD). There is, however, a slow **trend**: Last-minute Crammers rise in every
+# cohort (26% → 34% → 35% → 38%), while Consistent Achievers fall from 41% (2013B) to 28% (2014B) and recover slightly
+# to 29% in 2014J. Each cohort is within tolerance of the pooled reference, but a steady one-directional move would
+# eventually breach the 10 pp threshold. This is exactly what the multi-cohort trend check in section 1 catches: it
+# flags the Crammer series (three rises in a row) and turns the 2014J decision into INVESTIGATE.
 
 # %% [markdown]
 # ## 3. Stress scenario — simulated platform change
 # To demonstrate the triggers end-to-end we apply a documented shock to the 2014J batch: less frequent study
 # (active-day fraction × 0.55–0.8), more night logins (+25 pp), more last-minute submissions (×1.8 + 10 pp),
-# stronger deadline concentration (×1.3–1.9), lower video completion (−15 pp) and later drop-off (+10 pp recency).
+# stronger deadline concentration (×1.3–1.9), lower video completion (−15 pp) and earlier drop-off (recency +10 pp: the last activity lies further before the course end).
 
 # %%
 stress = MON.simulate_drift(cur, np.random.default_rng(C.SEED))
-s_stress = MON.evaluate(model, ref, stress, train_sil, "stress scenario (simulated)")
+s_stress = MON.evaluate(model, ref, stress, train_sil, "stress scenario (simulated)", prior_shares=prior_shares)
 print("DECISION:", s_stress["decision"]); s_stress["checks"]
 
 # %%

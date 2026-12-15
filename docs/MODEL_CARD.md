@@ -43,4 +43,4 @@ accuracy (explanation rules are available in the dashboard).
 targeted by segment reaches them without using protected attributes.
 
 **Monitoring.** PSI / KS drift per feature, segment-share shift, centroid shift, atypical share and silhouette, with
-GREEN/AMBER/RED triggers (`docs/MONITORING_PLAYBOOK.md`). 2014J: NO ACTION. Simulated platform change: RE-CLUSTER.
+GREEN/AMBER/RED triggers (`docs/MONITORING_PLAYBOOK.md`). 2014J: batch checks all GREEN, multi-cohort trend AMBER → INVESTIGATE. Simulated platform change: RE-CLUSTER.

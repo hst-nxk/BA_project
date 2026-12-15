@@ -38,16 +38,16 @@ RECOMMENDATIONS = {
     "Non-starters": {
         "content": "Short 'first 15 minutes' onboarding module and a visible week-1 checklist.",
         "pacing": "Soft-start deadline: first activity expected within 7 days of course start.",
-        "support": "Automated welcome sequence on day 1, 3 and 7; tutor call if still inactive on day 10; offer deferral.",
+        "support": "Automated welcome sequence on day 1, 3 and 7; automated reminder if no activity by day 10. Learners still inactive on day 28 join the tutor-outreach list, served as tutor capacity allows (the current optimised plan gives them automated nudges only, because tutor hours go to Crammer coaching first); offer deferral.",
         "kpi": "Share starting within 14 days; withdrawal before day 30.",
         "intervention": "automated_nudges",
     },
     "At-risk Disengaged": {
         "content": "Condensed 'catch-up path' covering assessed outcomes only; mobile-friendly micro lessons.",
         "pacing": "Re-planned personal schedule with one achievable milestone per week; extension policy explained.",
-        "support": "Proactive tutor outreach call when recency > 14 days; refer to student-support services.",
+        "support": "Alert when inactive for 14 days: automated re-engagement nudge with the catch-up path; tutor outreach call (best value per learner) as tutor capacity allows; refer to student-support services.",
         "kpi": "Recency < 7 days, next assessment submitted.",
-        "intervention": "tutor_outreach_call",
+        "intervention": "automated_nudges",
     },
     "Last-minute Crammers": {
         "content": "Break assessments into checkpoints; release practice quizzes 7-10 days before each deadline.",
@@ -66,9 +66,9 @@ RECOMMENDATIONS = {
     "Consistent Achievers": {
         "content": "Advanced / extension content, recognition badges, pathways to next module.",
         "pacing": "Standard or accelerated pacing.",
-        "support": "Recruit as peer mentors / forum moderators; minimal tutor time needed.",
-        "kpi": "Distinction rate, progression to next module.",
-        "intervention": "peer_study_group",
+        "support": "No paid intervention (the decision analysis shows it does not pay off). Invite as peer mentors / forum moderators, which adds support capacity for other groups.",
+        "kpi": "Distinction rate, progression to next module, mentor uptake.",
+        "intervention": "none",
     },
     "Night-owl Learners": {
         "content": "Ensure on-demand access (recordings, asynchronous forums) for late-hour study.",

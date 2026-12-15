@@ -27,11 +27,22 @@ def _default(o):
     return str(o)
 
 
+def _nan_to_none(o):
+    """Strict JSON: NaN / inf are not valid JSON numbers, so store them as null."""
+    if isinstance(o, dict):
+        return {k: _nan_to_none(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_nan_to_none(v) for v in o]
+    if isinstance(o, (float, np.floating)) and not np.isfinite(o):
+        return None
+    return o
+
+
 def save_metrics(name: str, data: dict) -> None:
     path = METRICS / f"{name}.json"
     old = json.loads(path.read_text()) if path.exists() else {}
     old.update(data)
-    path.write_text(json.dumps(old, indent=2, default=_default))
+    path.write_text(json.dumps(_nan_to_none(old), indent=2, default=_default))
 
 
 def load_metrics(name: str) -> dict:

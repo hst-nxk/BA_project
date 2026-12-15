@@ -13,16 +13,17 @@ locally by the notebooks and is not tracked in git.
 
 | Segment | Persona | Share | Pass rate | Recommended support |
 |---|---|---|---|---|
-| S0 | Non-starters | 12.6% | 0.1% | onboarding sequence + tutor call by day 10 |
+| S0 | Non-starters | 12.6% | 0.1% | onboarding sequence, reminder on day 10; day-28 tutor-outreach list if capacity allows |
 | S1 | Consistent Achievers | 32.1% | 89.6% | enrichment, peer-mentor roles |
 | S2 | Last-minute Crammers | 34.4% | 53.3% | mini-deadlines, study-plan coaching |
-| S3 | At-risk Disengaged | 20.9% | 0.3% | 14-day inactivity alert → tutor outreach |
+| S3 | At-risk Disengaged | 20.9% | 0.3% | 14-day inactivity alert → nudge + catch-up path; tutor outreach if capacity allows |
 
 The model is K-Means (k = 3) on 10 behavioural features, plus a rule for non-starters.
 * Silhouette 0.21; bootstrap ARI 0.96; ARI 0.84 against a refit on the unseen 2014J cohort.
 * Segment-targeted support costs **$133 per extra pass**, vs $424 for segment-blind tutor calls (LP with budget and
   tutor-hour constraints).
-* Monitoring: 2014J → NO ACTION; simulated platform change → RE-CLUSTER.
+* Monitoring: 2014J → all single-batch checks GREEN, but the multi-cohort trend rule flags the rising share of
+  Last-minute Crammers → INVESTIGATE; simulated platform change → RE-CLUSTER.
 
 ## Data
 

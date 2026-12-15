@@ -51,7 +51,7 @@ never breaks while the API wakes up, because it falls back to the in-process mod
 2. The `Dockerfile` starts the API on port 8000 inside the container and the dashboard on port 7860 (the public port).
    The dashboard reaches the API through `http://127.0.0.1:8000`.
 
-## 4. Links (fill in after deployment)
+## 4. Live links
 
 | Component | URL |
 |---|---|

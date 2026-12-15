@@ -126,7 +126,7 @@ with tab_prof:
             a.markdown(f"**Content**\n\n{r['content']}")
             b.markdown(f"**Pacing**\n\n{r['pacing']}")
             c.markdown(f"**Support**\n\n{r['support']}")
-            st.caption(f"Primary intervention: {r['intervention']} · KPI to track: {r['kpi']}")
+            st.caption(f"Primary intervention: {'none (no paid support)' if r['intervention'] == 'none' else r['intervention'].replace('_', ' ')} · KPI to track: {r['kpi']}")
 
 # --------------------------------------------------------------------------------------- lookup
 with tab_look:
@@ -225,7 +225,7 @@ with tab_mon:
         fig = px.line(long, x="presentation", y="share", color="persona", markers=True, color_discrete_map=COLORS)
         fig.update_layout(title="Segment share by cohort (frozen model)", yaxis_tickformat=".0%", height=330)
         st.plotly_chart(fig, use_container_width=True)
-        st.markdown("**Re-clustering rule:** ≥ 2 RED checks → re-cluster; 1 RED or any AMBER → investigate.")
+        st.markdown("**Re-clustering rule:** ≥ 2 RED checks → re-cluster; 1 RED or any AMBER (including the multi-cohort trend check: same segment moving the same way 3 cohorts in a row, ≥ 5 pp) → investigate; otherwise no action.")
         st.json(mon["triggers"], expanded=False)
         rep = C.MONITORING_REPORTS / mon["evidently_reports"]["2014J"]
         if rep.exists() and st.toggle("Show Evidently data-drift report (2014J)"):

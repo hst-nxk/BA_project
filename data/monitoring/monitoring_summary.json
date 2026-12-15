@@ -9,11 +9,13 @@
     "centroid_shift_amber": 0.3,
     "atypical_share_red": 0.15,
     "atypical_share_amber": 0.08,
-    "silhouette_drop_red": 0.05
+    "silhouette_drop_red": 0.05,
+    "trend_steps": 3,
+    "trend_min_total_pp": 5.0
   },
   "latest": {
-    "batch": "2014J incoming cohort",
-    "evaluated_at": "2026-11-23T05:43:42+00:00",
+    "batch": "2014J",
+    "evaluated_at": "2026-12-15T05:25:17+00:00",
     "n_reference": 21333,
     "n_current": 11260,
     "features_red": 0,
@@ -33,9 +35,52 @@
       "segment_share": "GREEN",
       "centroid_shift": "GREEN",
       "atypical_share": "GREEN",
-      "silhouette": "GREEN"
+      "silhouette": "GREEN",
+      "segment_trend": "AMBER"
     },
-    "decision": "NO ACTION",
+    "decision": "INVESTIGATE",
+    "segment_trend": [
+      {
+        "segment": "At-risk Disengaged",
+        "last_steps_pp": [
+          -2.37,
+          3.15,
+          -2.26
+        ],
+        "total_pp": -1.48,
+        "flag": false
+      },
+      {
+        "segment": "Consistent Achievers",
+        "last_steps_pp": [
+          -6.47,
+          -6.06,
+          0.91
+        ],
+        "total_pp": -11.61,
+        "flag": false
+      },
+      {
+        "segment": "Last-minute Crammers",
+        "last_steps_pp": [
+          7.96,
+          0.37,
+          2.93
+        ],
+        "total_pp": 11.26,
+        "flag": true
+      },
+      {
+        "segment": "Non-starters",
+        "last_steps_pp": [
+          0.88,
+          2.54,
+          -1.59
+        ],
+        "total_pp": 1.83,
+        "flag": false
+      }
+    ],
     "feature_drift": [
       {
         "feature": "recency_fraction",
@@ -177,7 +222,7 @@
   },
   "stress_test": {
     "batch": "stress scenario (simulated)",
-    "evaluated_at": "2026-11-23T05:43:54+00:00",
+    "evaluated_at": "2026-12-15T05:25:28+00:00",
     "n_reference": 21333,
     "n_current": 11260,
     "features_red": 6,
@@ -197,9 +242,52 @@
       "segment_share": "RED",
       "centroid_shift": "RED",
       "atypical_share": "AMBER",
-      "silhouette": "GREEN"
+      "silhouette": "GREEN",
+      "segment_trend": "AMBER"
     },
     "decision": "RE-CLUSTER",
+    "segment_trend": [
+      {
+        "segment": "At-risk Disengaged",
+        "last_steps_pp": [
+          -2.37,
+          3.15,
+          -4.07
+        ],
+        "total_pp": -3.29,
+        "flag": false
+      },
+      {
+        "segment": "Consistent Achievers",
+        "last_steps_pp": [
+          -6.47,
+          -6.06,
+          -12.24
+        ],
+        "total_pp": -24.76,
+        "flag": true
+      },
+      {
+        "segment": "Last-minute Crammers",
+        "last_steps_pp": [
+          7.96,
+          0.37,
+          17.9
+        ],
+        "total_pp": 26.22,
+        "flag": true
+      },
+      {
+        "segment": "Non-starters",
+        "last_steps_pp": [
+          0.88,
+          2.54,
+          -1.59
+        ],
+        "total_pp": 1.83,
+        "flag": false
+      }
+    ],
     "feature_drift": [
       {
         "feature": "recency_fraction",

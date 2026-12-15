@@ -38,6 +38,8 @@ TRIGGERS = {
     "atypical_share_red": 0.15,       # > 15 % of learners beyond training p95 distance (expected 5 %)
     "atypical_share_amber": 0.08,
     "silhouette_drop_red": 0.05,      # absolute drop vs training silhouette
+    "trend_steps": 3,                 # same segment moves in the same direction for 3 consecutive cohort steps ...
+    "trend_min_total_pp": 5.0,        # ... and by >= 5 pp in total over those steps -> AMBER (investigate)
 }
 
 
@@ -85,9 +87,32 @@ def centroid_shift(prod_centroids: np.ndarray, Z_cur: np.ndarray) -> tuple[float
     return float(shifts.mean()), shifts
 
 
+def segment_trend(shares: pd.DataFrame, steps: int = TRIGGERS["trend_steps"],
+                  min_total_pp: float = TRIGGERS["trend_min_total_pp"]) -> pd.DataFrame:
+    """Multi-cohort trend check.
+
+    ``shares``: one row per cohort in time order (the current batch last), one column per segment, values = share.
+    A segment is flagged when its share changed in the same direction in each of the last ``steps`` cohort-to-cohort
+    steps and by at least ``min_total_pp`` percentage points in total over them.
+    """
+    rows = []
+    for seg_name in shares.columns:
+        diffs = 100 * shares[seg_name].astype(float).diff().dropna().to_numpy()
+        last = diffs[-steps:] if len(diffs) >= steps else np.array([])
+        same_dir = len(last) == steps and (np.all(last > 0) or np.all(last < 0))
+        total = float(last.sum()) if len(last) else 0.0
+        rows.append({"segment": seg_name, "last_steps_pp": [round(float(x), 2) for x in last], "total_pp": round(total, 2),
+                     "flag": bool(same_dir and abs(total) >= min_total_pp)})
+    return pd.DataFrame(rows)
+
+
 def evaluate(model, ref_df: pd.DataFrame, cur_df: pd.DataFrame, train_silhouette: float,
-             batch_name: str) -> dict:
-    """Full monitoring run for one incoming batch; returns a JSON-serialisable summary."""
+             batch_name: str, prior_shares: pd.DataFrame | None = None) -> dict:
+    """Full monitoring run for one incoming batch; returns a JSON-serialisable summary.
+
+    ``prior_shares``: optional segment shares (persona columns) of earlier cohorts in time order; the current
+    batch's shares are appended to run the multi-cohort trend check.
+    """
     feats = model.features()
     ref_a, cur_a = ref_df[ref_df["active_day_fraction"] > 0], cur_df[cur_df["active_day_fraction"] > 0]
     drift = feature_drift(ref_a, cur_a, feats)
@@ -111,6 +136,12 @@ def evaluate(model, ref_df: pd.DataFrame, cur_df: pd.DataFrame, train_silhouette
         "atypical_share": "RED" if atyp > TRIGGERS["atypical_share_red"] else "AMBER" if atyp > TRIGGERS["atypical_share_amber"] else "GREEN",
         "silhouette": "RED" if (train_silhouette - sil) > TRIGGERS["silhouette_drop_red"] else "GREEN",
     }
+    trend = None
+    if prior_shares is not None and len(prior_shares) >= TRIGGERS["trend_steps"]:
+        cur_shares = cur_assign["persona"].value_counts(normalize=True).rename(batch_name)
+        hist = pd.concat([prior_shares, cur_shares.to_frame().T]).fillna(0.0)
+        trend = segment_trend(hist)
+        checks["segment_trend"] = "AMBER" if trend["flag"].any() else "GREEN"
     n_red_checks = sum(v == "RED" for v in checks.values())
     decision = ("RE-CLUSTER" if n_red_checks >= 2 else
                 "INVESTIGATE" if n_red_checks == 1 or "AMBER" in checks.values() else "NO ACTION")
@@ -121,6 +152,7 @@ def evaluate(model, ref_df: pd.DataFrame, cur_df: pd.DataFrame, train_silhouette
         "mean_centroid_shift_sd": mean_shift, "centroid_shifts_sd": shifts.round(3).tolist(),
         "atypical_share": atyp, "silhouette_current": sil, "silhouette_train": train_silhouette,
         "checks": checks, "decision": decision,
+        "segment_trend": None if trend is None else trend.to_dict("records"),
         "feature_drift": drift.round(4).to_dict("records"),
         "segment_shares": seg.reset_index(names="segment_id").round(4).to_dict("records"),
     }

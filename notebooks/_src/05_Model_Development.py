@@ -52,10 +52,11 @@ print(f"Hopkins statistic: {H:.3f}")
 
 # %% [markdown]
 # ## 2. K-Means
-# Empirical rule of thumb (Lecture 9): k ≈ √(n/2) = √(16,500/2) ≈ 90 — far too many to act on; it only confirms that
-# k must be chosen with data-driven criteria and business usefulness.
+# Empirical rule of thumb (Lecture 9): k ≈ √(n/2) — for our training set this is about 97 (printed below), far too
+# many to act on; it only confirms that k must be chosen with data-driven criteria and business usefulness.
 
 # %%
+print(f"rule of thumb: k ≈ √(n/2) = √({len(X):,}/2) ≈ {np.sqrt(len(X) / 2):.0f}")
 scan = M.kmeans_scan(X, ks=range(2, 11))
 cv = M.cv_sse(X, ks=range(2, 11), folds=5)
 stab = pd.DataFrame([M.bootstrap_stability(X, k, n_boot=15) for k in range(2, 11)])
@@ -100,8 +101,9 @@ adm[["k", "silhouette", "davies_bouldin", "calinski_harabasz", "min_cluster_shar
 #   drops below 0.80** (0.70 at k = 4) and different random starts give different partitions (seed ARI 0.72): extra
 #   clusters are carved out of a continuum and are not reproducible. Personas built on them would change every time
 #   the model is retrained.
-# * k = 3 wins all three internal criteria among the admissible values, is stable (bootstrap ARI 0.96, min 0.90), and
-#   has no cluster below 24% of learners.
+# * k = 3 is therefore the **only admissible value** (k = 2 is excluded by design, every k ≥ 4 fails the stability
+#   test). It is stable (bootstrap ARI 0.96, min 0.90) and has no cluster below 24% of learners. The ranking by
+#   silhouette / DB / CH is kept in the code so that the same rule can choose automatically when more than one k passes.
 #
 # Silhouette values around 0.2 are typical for behavioural data, where learners vary continuously; the Hopkins
 # statistic (≈ 0.76) confirms there *is* structure, but it is gradient-like rather than made of well-separated blobs.
@@ -137,7 +139,8 @@ ari_ward_km = adjusted_rand_score(ward_lab, km_tmp.predict(Xs)); print(f"ARI War
 # criterion. The lower cophenetic correlations (0.3–0.6) also show the dendrogram distorts the original distances.
 #
 # ## 4. DBSCAN
-# MinPts = 2 × dimensions = 20 (common heuristic). Eps is read from the "knee" of the sorted 20-NN distance curve.
+# MinPts = 2 × dimensions = 20 (common heuristic). The sorted 20-NN distance curve has no sharp knee (a continuum);
+# its 90th percentile marks the upper end of a plausible Eps range, and a grid over Eps × MinPts picks the setting.
 
 # %%
 kd = M.k_distance(X, 20)
@@ -173,25 +176,42 @@ noise_cmp
 # %%
 km = KMeans(K, n_init=20, random_state=C.SEED).fit(X)
 lab = km.labels_
+# Two different questions, kept in two columns:
+# * stability_ari — does the algorithm reproduce its OWN partition on random 80% subsamples? Same protocol for all
+#   three (M.subsample_stability), run on each algorithm's working sample (6k for K-Means and Ward, 15k for DBSCAN,
+#   whose eps was tuned on that sample size).
+# * ari_vs_kmeans — how far does it agree with K-Means on the same points? (agreement, not stability)
+fp_km = lambda Z: KMeans(K, n_init=10, random_state=C.SEED).fit_predict(Z)
+fp_ward = lambda Z: AgglomerativeClustering(n_clusters=K, linkage="ward").fit_predict(Z)
+fp_db = lambda Z: DBSCAN(eps=eps_b, min_samples=mp_b).fit_predict(Z)
+stab_km, stab_ward, stab_db = (M.subsample_stability(fp_km, Xs), M.subsample_stability(fp_ward, Xs),
+                               M.subsample_stability(fp_db, X[idx15]))
 comp_rows = [{"algorithm": f"K-Means (k={K})", "clusters": K, "noise_share": 0.0, **M.internal_scores(X, lab),
               "largest_cluster_share": np.bincount(lab).max() / len(lab),
-              "stability_ari": float(kt.loc[kt.k == K, "ari_mean"].iloc[0]),
+              "stability_ari": stab_km["ari_mean"], "ari_vs_kmeans": 1.0,
               "scales_to_all_learners": "yes, O(nkt)", "assigns_new_learners": "yes (nearest centroid)"}]
 hw = hc.set_index("linkage").loc["ward"]
 comp_rows.append({"algorithm": f"Agglomerative Ward (k={K}, 6k sample)", "clusters": K, "noise_share": 0.0,
                   "silhouette": hw.silhouette, "davies_bouldin": hw.davies_bouldin, "calinski_harabasz": hw.calinski_harabasz,
-                  "largest_cluster_share": hw.largest_cluster_share, "stability_ari": ari_ward_km,
+                  "largest_cluster_share": hw.largest_cluster_share,
+                  "stability_ari": stab_ward["ari_mean"], "ari_vs_kmeans": ari_ward_km,
                   "scales_to_all_learners": "no, O(n²) memory", "assigns_new_learners": "no (needs re-fit or a classifier)"})
 dbs = M.internal_scores(X[idx15], db_lab)
 comp_rows.append({"algorithm": f"DBSCAN (eps={eps_b}, MinPts={mp_b})", "clusters": len(set(db_lab) - {-1}), "noise_share": float(np.mean(db_lab == -1)),
-                  **dbs, "largest_cluster_share": float(np.bincount(db_lab[db_lab >= 0]).max() / len(db_lab)), "stability_ari": np.nan,
+                  **dbs, "largest_cluster_share": float(np.bincount(db_lab[db_lab >= 0]).max() / len(db_lab)),
+                  "stability_ari": stab_db["ari_mean"], "ari_vs_kmeans": float(adjusted_rand_score(db_lab, lab[idx15])),
                   "scales_to_all_learners": "yes", "assigns_new_learners": "partly (core-point neighbourhood)"})
 algo = pd.DataFrame(comp_rows); U.save_table(algo.round(4), "m5_algorithm_comparison"); algo.round(3)
 
 # %% [markdown]
+# Stability here is the same subsample protocol for every algorithm; it is not the same number as the K-Means
+# bootstrap ARI of the k-selection table (0.96, which fits on 80% and predicts all points). The ARI against K-Means
+# is reported separately: a low value means the two algorithms draw the boundaries differently, not that either is
+# unstable.
+#
 # **Choice: K-Means.** It has the best balance of separation (silhouette / DB / CH), stability and actionable
 # cluster sizes, scales to every learner, and assigns a new learner in microseconds (nearest centroid) — a
-# requirement for the API. Ward agrees with it; DBSCAN confirms there is no density-separated structure and is kept
+# requirement for the API. Ward finds the same engaged vs disengaged split but draws the middle boundary differently (ARI ≈ 0.44); DBSCAN confirms there is no density-separated structure and is kept
 # as an outlier lens. K-Means' known weaknesses (Lecture 9: sensitivity to outliers, convex clusters) are mitigated by
 # Yeo-Johnson + winsorisation and by the stability checks.
 #
@@ -202,7 +222,17 @@ algo = pd.DataFrame(comp_rows); U.save_table(algo.round(4), "m5_algorithm_compar
 idx = np.random.default_rng(C.SEED).choice(len(X), 8000, replace=False)
 s_val = silhouette_samples(X[idx], lab[idx])
 sil_c = pd.DataFrame({"cluster": lab[idx], "silhouette": s_val}).groupby("cluster").silhouette.agg(["mean", "median", lambda x: (x < 0).mean()])
-sil_c.columns = ["mean_silhouette", "median_silhouette", "share_negative"]; sil_c.round(3)
+sil_c.columns = ["mean_silhouette", "median_silhouette", "share_negative"]
+sil_neg_overall = float((s_val < 0).mean())
+print(f"negative silhouette overall: {sil_neg_overall:.2%} of {len(s_val):,} sampled learners")
+sil_c.round(3)
+
+# %% [markdown]
+# Every cluster has a positive mean silhouette. About 5% of the sampled learners have a negative silhouette, and
+# almost all of them belong to the **Last-minute Crammers** cluster (about 11% of that cluster, against about 2% for
+# At-risk Disengaged and 0% for Consistent Achievers). Crammers sit between the two other groups on the engagement
+# axis, so their boundary is the least sharp — expected in a behavioural continuum, and the reason the API returns an
+# assignment confidence and an `is_atypical` flag instead of a bare label.
 
 # %% [markdown]
 # ### 6b. Temporal hold-out: does the 2013B–2014B segmentation hold for the unseen 2014J cohort?
@@ -325,5 +355,5 @@ U.save_metrics("m5", {"hopkins": H, "k_selected": K, "k_elbow": kel, "k_table": 
                       "algorithm_comparison": algo.round(4).to_dict("records"), "temporal": temporal, "robustness": robust,
                       "external": ext, "surrogate_acc_test": acc_te, "surrogate_acc_2014J": acc_2014J,
                       "persona_by_cluster": {str(k): v for k, v in persona_by_cluster.items()},
-                      "segment_sizes": sizes.to_dict("records"), "silhouette_by_cluster": sil_c.round(4).reset_index().to_dict("records"),
+                      "segment_sizes": sizes.to_dict("records"), "silhouette_by_cluster": sil_c.round(4).reset_index().to_dict("records"), "silhouette_negative_overall": sil_neg_overall,
                       "tree_importance": imp.to_dict()})

@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("PREDICTION_LOG", str(ROOT / "data" / "monitoring" / "test_prediction_log.jsonl"))
 
 from edtech import config as C  # noqa: E402
-from edtech.monitoring import psi  # noqa: E402
+from edtech.monitoring import psi, segment_trend  # noqa: E402
 from edtech.serving import RawActivityProfile, features_from_raw  # noqa: E402
 
 needs_model = pytest.mark.skipif(not (C.MODELS / "segmentation_model.joblib").exists(), reason="run the notebooks first")
@@ -26,6 +26,19 @@ def test_psi_zero_for_identical_and_large_for_shift():
     a = rng.normal(size=5000)
     assert psi(a, a) < 1e-6
     assert psi(a, a + 1.0) > 0.25
+
+
+def test_segment_trend_flags_three_consistent_moves_only():
+    # observed cohort shares 2013B, 2013J, 2014B, 2014J (frozen model)
+    shares = pd.DataFrame({"Last-minute Crammers": [0.2639, 0.3435, 0.3471, 0.3765],
+                           "Consistent Achievers": [0.4088, 0.3441, 0.2836, 0.2927],
+                           "Non-starters": [0.1087, 0.1175, 0.1429, 0.1270]})
+    t = segment_trend(shares).set_index("segment")
+    assert t.loc["Last-minute Crammers", "flag"]            # +8.0, +0.4, +2.9 pp -> 3 rises, +11.3 pp
+    assert not t.loc["Consistent Achievers", "flag"]        # fell twice, then rose
+    assert not t.loc["Non-starters", "flag"]
+    small = pd.DataFrame({"S": [0.30, 0.31, 0.32, 0.33]})   # 3 rises but only +3 pp in total
+    assert not segment_trend(small)["flag"].iloc[0]
 
 
 def test_features_from_raw_definitions():

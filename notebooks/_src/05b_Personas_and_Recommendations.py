@@ -117,7 +117,7 @@ U.save_table(dist.round(3), "m6_cohens_d"); top.round(2).sort_values(["persona",
 
 # %%
 cards = {
-    "Non-starters": "Registered but never opened the course materials in the course window. 88% withdraw; most never submit anything. The decision point is the first 10 days.",
+    "Non-starters": "Registered but never opened the course materials in the course window. 88% withdraw; most never submit anything. The decision window is the first four weeks: reminders from day 10, a tutor-outreach priority list on day 28 (capacity permitting).",
     "At-risk Disengaged": "Started, then drifted away: active on ~3% of course days, last seen early (median recency 0.84 of the course), submit ~9% of assessments, median score 5/100. 65% withdraw, the rest fail — but they did start, so they can still be reached.",
     "Last-minute Crammers": "Active on ~14% of days, with study concentrated on deadline days (3.4x the uniform rate) and bursty weeks; a quarter of work is submitted in the final 24 h (median lead time under 3 hours) and night logins are more common. They submit most work (89%) and score 58 on average: half pass, a third fail - the most 'movable' group.",
     "Consistent Achievers": "Study on ~40% of course days at an even pace, submit everything with a median 41 h to spare, complete ~76% of videos and post in forums. 90% pass, 22% with distinction.",
@@ -189,6 +189,43 @@ U.save_table(rep.reset_index(names="class"), "m6_early_warning_report")
 print(f"Early-warning model (day 28) on the unseen 2014J cohort — balanced accuracy {ew_bacc:.3f}")
 rep
 
+# %% [markdown]
+# **Leakage check — what is really known on day 28?** Three inputs come from the synthetic layer (`early_logins`,
+# `early_video_rate`, `early_night`). The generator conditions each learner's synthetic behaviour on habits derived
+# from the *whole* course (e.g. video propensity uses the real final engagement and score), so their day-28 values can
+# carry some future information that a real platform would not have. We therefore refit the same model on the
+# OULAD-only early inputs and compare.
+
+# %%
+SYN_EARLY = ["early_logins", "early_video_rate", "early_night"]
+XCOLS_REAL = [c for c in XCOLS if c not in SYN_EARLY]
+rf_real = RandomForestClassifier(n_estimators=300, min_samples_leaf=20, class_weight="balanced", random_state=C.SEED, n_jobs=-1)
+rf_real.fit(tr_[XCOLS_REAL], tr_.persona)
+pred_real = rf_real.predict(te_[XCOLS_REAL])
+rep_real = pd.DataFrame(classification_report(te_.persona, pred_real, output_dict=True)).T
+ew_check = pd.DataFrame({
+    "all day-28 inputs": [ew_bacc] + [rep.loc[p, "recall"] for p in PERSONAS],
+    "OULAD-only day-28 inputs": [balanced_accuracy_score(te_.persona, pred_real)] + [rep_real.loc[p, "recall"] for p in PERSONAS]},
+    index=["balanced accuracy"] + [f"recall: {p}" for p in PERSONAS]).round(3)
+U.save_table(ew_check.reset_index(names="metric"), "m6_early_warning_leakage_check")
+ew_check
+
+# %% [markdown]
+# **When can Non-starters be acted on?** The recall of 1.0 above is measured on day 28. A simpler rule — "no click
+# yet" — can be applied earlier; the question is how many of the flagged learners really end up as Non-starters.
+
+# %%
+mon_ = seg[seg.split == "monitor"]
+ns_rows = []
+for D in (10, 14, 28):
+    active = d28[d28.date.between(0, D - 1) & (d28.clicks > 0)][C.KEY].drop_duplicates().assign(active=1)
+    m_ = mon_[C.KEY + ["persona"]].merge(active, on=C.KEY, how="left")
+    flagged = m_[m_.active.isna()]
+    tp = int((flagged.persona == "Non-starters").sum())
+    ns_rows.append({"rule": f"no click by day {D}", "flagged": len(flagged), "final_non_starters": tp,
+                    "precision": tp / len(flagged), "recall": tp / int((mon_.persona == "Non-starters").sum())})
+ns_timing = pd.DataFrame(ns_rows).round(3); U.save_table(ns_timing, "m6_non_starter_timing"); ns_timing
+
 # %%
 cm = pd.DataFrame(confusion_matrix(te_.persona, pred, labels=PERSONAS), index=PERSONAS, columns=PERSONAS)
 fig, ax = plt.subplots(1, 2, figsize=(15, 5))
@@ -209,9 +246,17 @@ joblib.dump({"model": rf, "features": XCOLS}, C.MODELS / "early_warning_rf.jobli
 # By day 28 the final segment is predictable well above chance (balanced accuracy ≈ 0.74 vs 0.25 for 4 classes),
 # on a cohort the model never saw. **Non-starters are found almost perfectly** (recall ≈ 1.0) and Consistent Achievers
 # well (≈ 0.77). Future **At-risk Disengaged** learners are the hardest (recall ≈ 0.55): in month 1 many still look
-# like Crammers — the difference appears when they stop coming back. Practical use: flag Non-starters on day 10–28
-# with near certainty, and treat "predicted At-risk or Crammer with low early score" as a watch list re-scored weekly.
+# like Crammers — the difference appears when they stop coming back. Practical use: a cheap automated reminder to every
+# learner with no click by day 10 (it reaches all future Non-starters, but only about 57% of those flagged are real
+# Non-starters — see the timing table above); on day 28 (about 90% precise) the still-inactive learners form a
+# priority list for tutor outreach, served only as far as tutor capacity allows — section 7 shows that the optimal plan
+# spends the scarce tutor hours on Crammers first, and treat "predicted At-risk or Crammer with low early score" as a watch list re-scored weekly.
 # The model is a decision aid; tutors confirm before acting.
+#
+# **Leakage check result.** Without the three synthetic early inputs, balanced accuracy drops only from 0.735 to
+# 0.707, and At-risk Disengaged recall from 0.549 to 0.494. Most of the early signal therefore comes from real OULAD
+# activity (clicks, active days, early assessments); the synthetic inputs add a little, part of which may be
+# look-ahead from the generator. The conservative figure for planning is the OULAD-only one (≈ 0.71).
 #
 # ## 5. Recommendations per persona (content · pacing · support)
 
@@ -255,10 +300,11 @@ ax.legend(); V.save(fig, "m6_ev_sensitivity"); plt.show()
 cohort = seg[seg.split == "monitor"].persona.value_counts().to_dict()
 opt = B.optimise_allocation(cohort, budget=60_000, tutor_hours=600)
 alloc = opt["allocation"][["persona", "intervention", "learners_allocated", "uplift", "cost", "spend", "expected_extra_passes"]]
-U.save_table(alloc.round(2), "m6_lp_allocation")
+alloc = alloc.round(2).assign(uplift=alloc.uplift.round(4))   # keep the uplift precise: learners x uplift = extra passes
+U.save_table(alloc, "m6_lp_allocation")
 print(opt["status"]); print(f"expected extra passes: {opt['expected_extra_passes']:.0f} | spend ${opt['spend']:,.0f} | tutor hours {opt['tutor_hours_used']:.0f}")
 print("shadow prices:", {k: v for k, v in opt["shadow_prices"].items() if abs(v) > 1e-6})
-alloc.round(2)
+alloc
 
 # %%
 budgets = np.arange(10_000, 160_001, 10_000)
@@ -327,7 +373,7 @@ personas_json = {
 }
 (C.MODELS / "personas.json").write_text(json.dumps(personas_json, indent=2))
 U.save_metrics("m6", {"kpi": kpi.reset_index(names="persona").to_dict("records"), "fairness": fair.to_dict("records"),
-                      "early_warning_balanced_accuracy": ew_bacc, "early_warning_report": rep.reset_index(names="class").to_dict("records"),
+                      "early_warning_balanced_accuracy": ew_bacc, "early_warning_leakage_check": ew_check.to_dict(), "early_warning_report": rep.reset_index(names="class").to_dict("records"),
                       "decision_ev": ev.round(3).to_dict("records"), "lp": {k: v for k, v in opt.items() if k != "allocation"},
-                      "lp_allocation": alloc.round(2).to_dict("records"), "policy_comparison": kpi_cmp.to_dict("records"),
+                      "lp_allocation": alloc.to_dict("records"), "policy_comparison": kpi_cmp.to_dict("records"),
                       "first_month_clicks": first_month.to_dict(), "cohort_2014J": cohort})

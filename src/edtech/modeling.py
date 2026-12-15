@@ -99,6 +99,19 @@ def seed_stability(X: np.ndarray, k: int, seeds=range(10)) -> float:
 
 
 # --------------------------------------------------------------------------- Hierarchical
+def subsample_stability(fit_predict, X: np.ndarray, n_boot: int = 10, frac: float = 0.8, seed: int = C.SEED) -> dict:
+    """Algorithm-agnostic stability: re-run ``fit_predict`` on random 80% subsamples of X and compare each run with
+    the full-data labels on the shared points (ARI). Same protocol for K-Means, Ward and DBSCAN, so the numbers are
+    comparable. DBSCAN noise (-1) is treated as its own group."""
+    ref = fit_predict(X)
+    rng = np.random.default_rng(seed)
+    aris = []
+    for _ in range(n_boot):
+        idx = np.sort(rng.choice(len(X), int(frac * len(X)), replace=False))
+        aris.append(adjusted_rand_score(ref[idx], fit_predict(X[idx])))
+    return {"ari_mean": float(np.mean(aris)), "ari_min": float(np.min(aris))}
+
+
 def hierarchical_compare(X: np.ndarray, k: int, sample: int = 6000) -> tuple[pd.DataFrame, dict]:
     idx = _sample_idx(len(X), sample)
     Xs = X[idx]
