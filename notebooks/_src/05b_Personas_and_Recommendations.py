@@ -160,7 +160,8 @@ e = d28[d28.date >= 0].groupby(C.KEY).agg(early_clicks=("clicks", "sum"), early_
                                           early_forum=("forum_clicks", "sum"), early_last_day=("date", "max")).reset_index()
 pre = d28[d28.date < 0].groupby(C.KEY).clicks.sum().rename("pre_course_clicks_28").reset_index()
 sa = pd.read_csv(C.RAW / "studentAssessment.csv", na_values="?").merge(pd.read_csv(C.RAW / "assessments.csv", na_values="?"), on="id_assessment")
-sa = sa[(sa.date <= 28) & (sa.assessment_type != "Exam") & (sa.date_submitted <= 28)]
+# same cut-off as clicks and sessions: everything known by the end of day 27, i.e. the first 28 days (0–27)
+sa = sa[(sa.date <= 27) & (sa.assessment_type != "Exam") & (sa.date_submitted <= 27)]
 first_ass = sa.groupby(C.KEY).agg(early_submissions=("id_assessment", "nunique"), early_score=("score", "mean")).reset_index()
 sess = pd.read_parquet(C.INTERIM / "sessions_clean.parquet", columns=C.KEY + ["course_day", "login_hour", "videos_started", "videos_completed"])
 sess = sess[sess.course_day.between(0, 27)]
@@ -288,9 +289,9 @@ fig.tight_layout(); V.save(fig, "m6_early_warning"); plt.show()
 joblib.dump({"model": rf, "features": XCOLS}, C.MODELS / "early_warning_rf.joblib")
 
 # %% [markdown]
-# By day 28 the final segment is predictable well above chance (balanced accuracy ≈ 0.74 vs 0.25 for 4 classes),
+# By day 28 the final segment is predictable well above chance (balanced accuracy ≈ 0.73 vs 0.25 for 4 classes),
 # on a cohort the model never saw. **Non-starters are found almost perfectly** (recall ≈ 1.0) and Consistent Achievers
-# well (≈ 0.77). Future **At-risk Disengaged** learners are the hardest (recall ≈ 0.55): in month 1 many still look
+# well (≈ 0.77). Future **At-risk Disengaged** learners are the hardest (recall ≈ 0.54): in month 1 many still look
 # like Crammers — the difference appears when they stop coming back. Practical use: a cheap automated reminder to every
 # learner with no click by day 10 (it reaches all future Non-starters, but only about 57% of those flagged are real
 # Non-starters — see the timing table above); on day 28 (about 90% precise) the still-inactive learners form a
@@ -298,8 +299,8 @@ joblib.dump({"model": rf, "features": XCOLS}, C.MODELS / "early_warning_rf.jobli
 # spends the scarce tutor hours on Crammers first, and treat "predicted At-risk or Crammer with low early score" as a watch list re-scored weekly.
 # The model is a decision aid; tutors confirm before acting.
 #
-# **Leakage check result.** Without the three synthetic early inputs, balanced accuracy drops only from 0.735 to
-# 0.707, and At-risk Disengaged recall from 0.549 to 0.494. Most of the early signal therefore comes from real OULAD
+# **Leakage check result.** Without the three synthetic early inputs, balanced accuracy drops only from 0.734 to
+# 0.707, and At-risk Disengaged recall from 0.543 to 0.493. Most of the early signal therefore comes from real OULAD
 # activity (clicks, active days, early assessments); the synthetic inputs add a little, part of which may be
 # look-ahead from the generator. The conservative figure for planning is the OULAD-only one (≈ 0.71).
 #

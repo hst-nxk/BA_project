@@ -32,7 +32,7 @@ accuracy (explanation rules are available in the dashboard).
 
 **Limitations.**
 * The segments are **retrospective**: they use the whole course. For early action use the day-28 early-warning model
-  (balanced accuracy 0.74 on 2014J); its weakest class is At-risk Disengaged (recall 0.55).
+  (balanced accuracy 0.73 on 2014J, 95% CI 0.726–0.741); its weakest class is At-risk Disengaged (recall 0.54).
 * Synthetic fields are plausible, not observed; their links to outcomes partly come from the generation logic. An
   OULAD-only model agrees with the full model at ARI 0.69, so the core structure comes from real data.
 * Clicks are not study time. Course design affects activity levels, so read profiles in module context.

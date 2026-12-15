@@ -274,6 +274,10 @@ def cluster_boot_ari(a, b, groups, n_boot=1000, seed=C.SEED):
 temporal_ci = {"enrollments_2014J": int(len(mon)), "learners_2014J": int(mon.id_student.nunique()),
                "enrollments_of_learners_seen_in_training": int((~new_mask).sum()),
                "ari_frozen_vs_refit_ci95": cluster_boot_ari(lab_m_frozen, km_m.labels_, mon.id_student.to_numpy()),
+               # (i) same refit on all of 2014J, agreement scored on new learners only
+               "ari_full_refit_scored_on_new_learners": float(adjusted_rand_score(lab_m_frozen[new_mask], km_m.labels_[new_mask])),
+               "ari_full_refit_scored_on_new_learners_ci95": cluster_boot_ari(lab_m_frozen[new_mask], km_m.labels_[new_mask], mon.id_student.to_numpy()[new_mask]),
+               # (ii) K-Means refitted on new learners only
                "ari_new_learners_only": ari_new,
                "ari_new_learners_only_ci95": cluster_boot_ari(lab_m_frozen[new_mask], km_new.labels_, mon.id_student.to_numpy()[new_mask])}
 temporal_ci
