@@ -336,8 +336,10 @@ print(f"Shadow price of a tutor hour: {60 * sp['tutor_minutes']:.3f} extra passe
 # %% [markdown]
 # **Reading the LP.** With 600 tutor hours the *tutor capacity is the binding constraint*, not money: about USD 39k of
 # the USD 60k budget is enough, and extra budget adds nothing (budget shadow price = 0). One more tutor hour is worth
-# ≈ 0.22 additional passes (≈ USD 86 of value), so the platform should buy tutor time at up to ~USD 86/hour before
-# raising the cash budget. The optimal plan gives scarce tutor time to **study-plan coaching for Last-minute
+# ≈ 0.22 additional passes (≈ USD 86 of gross value). Each extra hour also moves three Crammers from a USD 2 nudge to
+# USD 15 coaching (+USD 39 of spend), so the net gain is ≈ USD 47 per hour: the platform should buy tutor time at up
+# to ~USD 47/hour before raising the cash budget. This holds up to ≈ 1,130 tutor hours, where the unspent budget runs
+# out and money becomes the binding constraint. The optimal plan gives scarce tutor time to **study-plan coaching for Last-minute
 # Crammers** (largest uplift per tutor minute) and cheap automated nudges to the other at-risk segments; it spends
 # nothing on Consistent Achievers.
 

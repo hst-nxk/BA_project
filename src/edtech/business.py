@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import linear_sum_assignment, linprog
+from scipy.optimize import Bounds, LinearConstraint, linear_sum_assignment, linprog, milp
 
 from . import config as C
 
@@ -154,6 +154,7 @@ def optimise_allocation(seg_sizes: dict[str, int], budget: float, tutor_hours: f
     """max sum x_{s,i} * uplift_{s,i}  s.t. budget, tutor minutes, sum_i x_{s,i} <= n_s, x >= 0.
 
     Only options with uplift x value >= cost (non-negative expected net value) are eligible.
+    The allocation is solved in whole learners (MILP); the LP relaxation supplies the shadow prices.
     """
     um = segment_uplift_matrix(list(seg_sizes))
     # economically dominated options (expected value of the uplift below its cost) are not offered
@@ -165,9 +166,13 @@ def optimise_allocation(seg_sizes: dict[str, int], budget: float, tutor_hours: f
         A.append((um["persona"] == s).astype(float).to_numpy())
         b.append(size)
         names.append(f"capacity:{s}")
-    res = linprog(c, A_ub=np.vstack(A), b_ub=np.array(b), bounds=[(0, None)] * n, method="highs")
-    # whole learners, rounded down: the rounded plan can never exceed the budget or the tutor hours
-    um["learners_allocated"] = np.floor(res.x + 1e-6)
+    A, b = np.vstack(A), np.array(b, dtype=float)
+    # continuous LP: gives the shadow prices (sensitivity analysis, Lecture 3.2)
+    res = linprog(c, A_ub=A, b_ub=b, bounds=[(0, None)] * n, method="highs")
+    # integer programme: learners are whole people, so the allocation itself is solved exactly in integers
+    mip = milp(c, constraints=LinearConstraint(A, -np.inf, b), integrality=np.ones(n), bounds=Bounds(0, np.inf),
+               options={"mip_rel_gap": 0.0})
+    um["learners_allocated"] = np.round(mip.x) if mip.success else np.floor(res.x + 1e-6)
     um["expected_extra_passes"] = um["learners_allocated"] * um["uplift"]
     um["spend"] = um["learners_allocated"] * um["cost"]
     shadow = dict(zip(names, (-res.ineqlin.marginals).round(5)))
