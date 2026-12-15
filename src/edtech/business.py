@@ -166,10 +166,11 @@ def optimise_allocation(seg_sizes: dict[str, int], budget: float, tutor_hours: f
         b.append(size)
         names.append(f"capacity:{s}")
     res = linprog(c, A_ub=np.vstack(A), b_ub=np.array(b), bounds=[(0, None)] * n, method="highs")
-    um["learners_allocated"] = np.round(res.x, 1)
+    # whole learners, rounded down: the rounded plan can never exceed the budget or the tutor hours
+    um["learners_allocated"] = np.floor(res.x + 1e-6)
     um["expected_extra_passes"] = um["learners_allocated"] * um["uplift"]
     um["spend"] = um["learners_allocated"] * um["cost"]
     shadow = dict(zip(names, (-res.ineqlin.marginals).round(5)))
-    return {"status": res.message, "expected_extra_passes": float(-res.fun),
+    return {"status": res.message, "expected_extra_passes": float(um["expected_extra_passes"].sum()),
             "spend": float(um["spend"].sum()), "tutor_hours_used": float((um["learners_allocated"] * um["tutor_minutes"]).sum() / 60),
             "allocation": um[um["learners_allocated"] > 0.05], "shadow_prices": shadow}
