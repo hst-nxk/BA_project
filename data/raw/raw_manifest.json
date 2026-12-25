@@ -1,16 +1,20 @@
 {
+  "kaggle_dataset": "https://www.kaggle.com/datasets/anlgrbz/student-demographics-online-education-dataoulad",
   "download_url": "https://archive.ics.uci.edu/static/public/349/open+university+learning+analytics+dataset.zip",
   "documentation": "https://research.stem.open.ac.uk/ouanalyse/open-dataset-more/",
   "license": "CC-BY-4.0",
   "retrieved": "2026-10-08",
+  "note": "Both sources hold the same rows and values; only the marker of a missing value differs (UCI '?', Kaggle empty).",
   "files": {
     "assessments.csv": {
       "bytes": 8211,
-      "sha256": "9ce92381e4a0ac457f8e251b2eb2c179ed51e023ab30d1d671a0268bd62316ba"
+      "sha256": "9ce92381e4a0ac457f8e251b2eb2c179ed51e023ab30d1d671a0268bd62316ba",
+      "sha256_kaggle": "8cc738fb88ad760571d6f2a23059bfee0ffcae3bcd830514c9cbd5c6d5a046f1"
     },
     "courses.csv": {
       "bytes": 526,
-      "sha256": "4f16eee7454b15e109b0a21a0e43be820e6846ed6f9301bb7feb5ab5ad737a75"
+      "sha256": "4f16eee7454b15e109b0a21a0e43be820e6846ed6f9301bb7feb5ab5ad737a75",
+      "sha256_kaggle": "4f16eee7454b15e109b0a21a0e43be820e6846ed6f9301bb7feb5ab5ad737a75"
     },
     "oulad_uci.zip": {
       "bytes": 46748244,
@@ -18,23 +22,28 @@
     },
     "studentAssessment.csv": {
       "bytes": 5690483,
-      "sha256": "b1839e17618a5de36b6d189a242d3123f7939a56c8c9ccef0c17b9199c614a6b"
+      "sha256": "b1839e17618a5de36b6d189a242d3123f7939a56c8c9ccef0c17b9199c614a6b",
+      "sha256_kaggle": "fd5320786328d05af841ee7dd4b5871b9dada3b9fe9d6a3642b2f42635510a6e"
     },
     "studentInfo.csv": {
       "bytes": 3462763,
-      "sha256": "815fbc3e2de29f79900bc63f0345a35db62c9146afaa1d86e7107b8b3beffc60"
+      "sha256": "815fbc3e2de29f79900bc63f0345a35db62c9146afaa1d86e7107b8b3beffc60",
+      "sha256_kaggle": "7e6f3e474a5eee00639d2a414a6c7e928745823c2d2c2563ca1780145f99b0d6"
     },
     "studentRegistration.csv": {
       "bytes": 1132550,
-      "sha256": "bbc87a0de1fe2a9ec6decce1ca6c1a02cf17b54ad3bdcc673fc6413b41c61d47"
+      "sha256": "bbc87a0de1fe2a9ec6decce1ca6c1a02cf17b54ad3bdcc673fc6413b41c61d47",
+      "sha256_kaggle": "0d32676285372aaf2e7a80304e5b274b4fba24313e2ca4c04317225e1ec90170"
     },
     "studentVle.csv": {
       "bytes": 453836331,
-      "sha256": "52668253d876c5becbcb72185977152700cecab2942aca807fecc3dd54b937f0"
+      "sha256": "52668253d876c5becbcb72185977152700cecab2942aca807fecc3dd54b937f0",
+      "sha256_kaggle": "52668253d876c5becbcb72185977152700cecab2942aca807fecc3dd54b937f0"
     },
     "vle.csv": {
       "bytes": 270612,
-      "sha256": "d7a146497edd0e47ef536144b58796c07b554002d3753e848b8e4cd8a56f4c38"
+      "sha256": "d7a146497edd0e47ef536144b58796c07b554002d3753e848b8e4cd8a56f4c38",
+      "sha256_kaggle": "d1b28303dea802ad87b4484e1196e878e06824850b9a4fe8aa34693439fe87e9"
     }
   }
 }

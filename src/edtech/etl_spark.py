@@ -1,4 +1,4 @@
-"""Big-data ETL for the 10.6M-row OULAD clickstream (Lectures 5-6: Spark, Pair RDD, DataFrame).
+"""Big-data ETL for the 10.7M-row OULAD clickstream (Lectures 5-6: Spark, Pair RDD, DataFrame).
 
 The studentVle file (454 MB) is aggregated with PySpark into two compact tables:
 
@@ -7,7 +7,9 @@ The studentVle file (454 MB) is aggregated with PySpark into two compact tables:
 
 A Pair-RDD implementation (map -> reduceByKey) is run alongside the DataFrame API
 as a cross-check, mirroring the two Spark abstractions taught in the course.
-A pandas fallback produces identical outputs when Java/Spark is unavailable.
+Without Java, or on Python 3.12 and newer (which PySpark 3.5 does not support on Windows),
+a chunked pandas fallback writes the same tables and statistics (only the Pair-RDD
+cross-check is missing).
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import os
 import sys
 import time
 
+import numpy as np
 import pandas as pd
 
 from . import config as C
@@ -85,8 +88,7 @@ def run_spark(vle_csv=C.RAW / "studentVle.csv", site_csv=C.RAW / "vle.csv") -> d
                 F.count(F.lit(1)).alias("n_records"),
                 F.sum(F.when(F.col("activity_group") == "forum", F.col("sum_click")).otherwise(0)).alias("forum_clicks"),
                 F.sum(F.when(F.col("activity_group") == "content", F.col("sum_click")).otherwise(0)).alias("content_clicks"),
-                F.sum(F.when(F.col("activity_group") == "quiz", F.col("sum_click")).otherwise(0)).alias("quiz_clicks"),
-                F.countDistinct("id_site").alias("distinct_sites")))
+                F.sum(F.when(F.col("activity_group") == "quiz", F.col("sum_click")).otherwise(0)).alias("quiz_clicks")))
     day_pd = day.toPandas()
 
     # ---- DataFrame API: enrollment x activity_type pivot -----------------------------------
@@ -121,14 +123,16 @@ def run_spark(vle_csv=C.RAW / "studentVle.csv", site_csv=C.RAW / "vle.csv") -> d
 
 
 def run_pandas(vle_csv=C.RAW / "studentVle.csv", site_csv=C.RAW / "vle.csv") -> dict:
-    """Chunked pandas implementation with the same outputs (fallback / validation)."""
+    """Chunked pandas implementation with the same output tables (fallback / validation)."""
     t0 = time.time()
     sites = pd.read_csv(site_csv, usecols=["id_site", "code_module", "code_presentation", "activity_type"])
     sites["activity_group"] = sites["activity_type"].map(_group_of)
-    parts, piv_parts, n_rows = [], [], 0
+    parts, piv_parts, row_hashes, n_rows, unmatched = [], [], [], 0, 0
     for chunk in pd.read_csv(vle_csv, chunksize=2_000_000):
         n_rows += len(chunk)
+        row_hashes.append(pd.util.hash_pandas_object(chunk, index=False).to_numpy())   # 64-bit row hash: duplicates across chunks
         m = chunk.merge(sites, on=["id_site", "code_module", "code_presentation"], how="left")
+        unmatched += int(m["activity_type"].isna().sum())
         for g in ["forum", "content", "quiz"]:
             m[f"{g}_clicks"] = m["sum_click"].where(m["activity_group"] == g, 0)
         parts.append(m.groupby(C.KEY + ["date"]).agg(
@@ -138,23 +142,36 @@ def run_pandas(vle_csv=C.RAW / "studentVle.csv", site_csv=C.RAW / "vle.csv") -> 
         piv_parts.append(m.pivot_table(index=C.KEY, columns="activity_type", values="sum_click",
                                        aggfunc="sum", fill_value=0))
     day_pd = pd.concat(parts).groupby(C.KEY + ["date"], as_index=False).sum()
-    pivot_pd = pd.concat(piv_parts).groupby(level=[0, 1, 2]).sum().reset_index()
-    stats = {"engine": "pandas", "studentVle_rows": n_rows, "enrollment_day_rows": len(day_pd),
-             "total_clicks_dataframe": int(day_pd["clicks"].sum()), "seconds": round(time.time() - t0, 1)}
+    pivot_pd = pd.concat(piv_parts).fillna(0).groupby(level=[0, 1, 2]).sum().reset_index()
+    stats = {
+        "engine": "pandas",
+        "studentVle_rows": n_rows,
+        "studentVle_exact_duplicate_rows": int(n_rows - len(np.unique(np.concatenate(row_hashes)))),
+        "rows_without_site_metadata": unmatched,
+        "enrollment_day_rows": len(day_pd),
+        "enrollments_with_clicks": len(pivot_pd),
+        "total_clicks_dataframe": int(day_pd["clicks"].sum()),
+        "seconds": round(time.time() - t0, 1),
+    }
     _save(day_pd, pivot_pd, stats)
     return stats
 
 
 def _save(day_pd: pd.DataFrame, pivot_pd: pd.DataFrame, stats: dict) -> None:
-    for c in ["id_student", "date", "clicks", "n_records"]:
-        if c in day_pd:
-            day_pd[c] = day_pd[c].astype("int32")
+    """Same column types and row order from both engines, so every later step gives the same numbers."""
+    day_pd = day_pd.astype({"id_student": "int32", "date": "int32", "clicks": "int32", "n_records": "int32",
+                            "forum_clicks": "int64", "content_clicks": "int64", "quiz_clicks": "int64"})
     day_pd.sort_values(C.KEY + ["date"]).to_parquet(C.INTERIM / "enrollment_day.parquet", index=False)
-    pivot_pd.to_parquet(C.INTERIM / "enrollment_activity_type.parquet", index=False)
+    pivot_pd = pivot_pd.rename_axis(columns=None).astype({"id_student": "int32", **{c: "int64" for c in pivot_pd if c not in C.KEY}})
+    pivot_pd.sort_values(C.KEY).to_parquet(C.INTERIM / "enrollment_activity_type.parquet", index=False)
     (C.INTERIM / "etl_stats.json").write_text(json.dumps(stats, indent=2))
 
 
 def run(prefer_spark: bool = True) -> dict:
+    if prefer_spark and sys.version_info >= (3, 12):
+        # PySpark 3.5 imports distutils (removed in Python 3.12) and its Python workers crash on Windows from 3.12 on
+        print("PySpark 3.5 needs Python 3.10 or 3.11; using the pandas fallback (same output tables)")
+        prefer_spark = False
     if prefer_spark:
         try:
             return run_spark()

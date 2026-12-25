@@ -5,7 +5,7 @@ support can be tailored. It is a decision aid for learner-success teams and tuto
 grading tool.
 
 **Data.** OULAD (Open University Learning Analytics Dataset, CC BY 4.0): 32,593 enrollments, 7 modules, 4 cohorts
-(2013B–2014J), 10.6M daily click records. It is extended with labelled **synthetic** behaviour (login sessions, time
+(2013B–2014J), 10.7M daily click records. It is extended with labelled **synthetic** behaviour (login sessions, time
 of day, video completion, forum posts, hour-level submission timing) that is generated from each learner's real record
 plus noise (seed 42; see `docs/DATA_DICTIONARY.md`).
 
@@ -14,8 +14,8 @@ plus noise (seed 42; see `docs/DATA_DICTIONARY.md`).
 * Everyone else → K-Means (k = 3) on 10 standardised behavioural features (Yeo-Johnson for skewed inputs,
   winsorised at p0.5/p99.5, z-score). The pipeline is fitted on 2013B–2014B only.
 * Features: recency fraction, active-day fraction, clicks per active day, weekly burstiness within the active span,
-  deadline click ratio, average score over scheduled assessments, last-minute submission share*, video completion*,
-  forum posts per week*, night-login share* (*synthetic).
+  deadline click ratio, average score over scheduled assessments; partly or fully synthetic: last-minute submission
+  share, video completion, forum posts per week, night-login share.
 * Excluded on purpose: identifiers, final result, and demographics (gender, age, disability, IMD, region, education).
 
 | Segment | Persona | Share | Pass rate |
@@ -39,7 +39,7 @@ accuracy (explanation rules are available in the dashboard).
 * The uplifts and costs used in the prescriptive analysis are planning assumptions to replace with A/B-test estimates.
 
 **Fairness.** Demographics are not inputs. The association between segment and each attribute is weak
-(Cramér's V ≤ 0.11). Disadvantaged groups are slightly over-represented in the support-needing segments, so support
+(Cramér's V ≤ 0.10). Disadvantaged groups are slightly over-represented in the support-needing segments, so support
 targeted by segment reaches them without using protected attributes.
 
 **Monitoring.** PSI / KS drift per feature, segment-share shift, centroid shift, atypical share and silhouette, with

@@ -79,7 +79,8 @@ fig.tight_layout(); V.save(fig, "m5_k_selection"); plt.show()
 
 # %% [markdown]
 # ### Selection rule (decided before looking at personas)
-# 1. **Admissible** k: every cluster ≥ 5% of learners (actionable size) and bootstrap ARI_min ≥ 0.80 (stable).
+# 1. **Admissible** k: k ≥ 3 (k = 2 can only separate engaged from disengaged learners, not *how* they study), every
+#    cluster ≥ 5% of learners (actionable size) and bootstrap ARI_min ≥ 0.80 (stable).
 # 2. Among admissible k, rank silhouette (↑), Davies–Bouldin (↓) and Calinski–Harabasz (↑); the best mean rank wins.
 # 3. Sanity check against the elbow and the cross-validated SSE curve.
 
@@ -351,8 +352,8 @@ U.save_table(outc.reset_index(), "m5_outcome_by_segment"); print(ext); outc.sort
 # %% [markdown]
 # ## 8. Explainability: decision-tree surrogate (Lecture 10)
 # A shallow classification tree learns to predict the K-Means segment from the *original-unit* features. Its rules
-# give tutors plain-language explanations ("if active on < 9% of days and score < 30 → At-risk Disengaged"), and its
-# test accuracy shows how rule-like the segments are.
+# give tutors plain-language explanations (for example "active on at most 26% of days and no activity in the last 54%
+# of the course → At-risk Disengaged"), and its test accuracy shows how rule-like the segments are.
 
 # %%
 y = train.index.map(lambda i: persona_by_cluster[int(lab[i])]["name"])
@@ -373,6 +374,26 @@ fig, ax = plt.subplots(figsize=(22, 9))
 plot_tree(tree, feature_names=SEL, class_names=list(tree.classes_), filled=False, impurity=False, proportion=True, fontsize=7, ax=ax)
 ax.set_title("Surrogate decision tree (depth 4) explaining segment membership"); V.save(fig, "m5_surrogate_tree"); plt.show()
 imp = pd.Series(tree.feature_importances_, index=SEL).sort_values(ascending=False).round(3); imp
+
+# %%
+# The same tree as a short rule table: neighbouring leaves that predict the same segment are merged
+def merged_rules(node=0, bounds=None):
+    t, bounds = tree.tree_, bounds or {}
+    def classes_below(k):
+        return ({int(t.value[k][0].argmax())} if t.children_left[k] == -1
+                else classes_below(t.children_left[k]) | classes_below(t.children_right[k]))
+    found = classes_below(node)
+    if len(found) == 1:
+        c, v = found.pop(), t.value[node][0]
+        text = " and ".join((f"{lo:.2f} < " if lo is not None else "") + f + (f" ≤ {hi:.2f}" if hi is not None else "")
+                            if lo is None or hi is not None else f"{f} > {lo:.2f}" for f, (lo, hi) in bounds.items())
+        return [{"rule": text, "persona": tree.classes_[c], "share_of_learners": t.n_node_samples[node] / t.n_node_samples[0],
+                 "share_correct": v[c] / v.sum()}]
+    f, th = SEL[t.feature[node]], float(t.threshold[node])
+    lo, hi = bounds.get(f, (None, None))
+    return merged_rules(t.children_left[node], {**bounds, f: (lo, th)}) + merged_rules(t.children_right[node], {**bounds, f: (th, hi)})
+rule_table = pd.DataFrame(merged_rules()).sort_values("share_of_learners", ascending=False).round(3).reset_index(drop=True)
+U.save_table(rule_table, "m5_surrogate_rules"); rule_table
 
 # %%
 fi = pd.DataFrame({"feature": SEL, "between_cluster_F_ratio": [

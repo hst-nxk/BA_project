@@ -130,6 +130,13 @@ def segment_uplift_matrix(segments: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def blind_cost_per_pass(seg_sizes: dict[str, int], uplifts: pd.DataFrame) -> float:
+    """Cost per additional pass when tutor calls go to randomly chosen learners (benchmark policy)."""
+    call = uplifts[uplifts["intervention"] == "tutor_outreach_call"].set_index("persona")
+    mean_uplift = sum(n * call.loc[s, "uplift"] for s, n in seg_sizes.items()) / sum(seg_sizes.values())
+    return float(call["cost"].iloc[0] / mean_uplift)
+
+
 def decision_tree_ev(seg: pd.DataFrame, value: float = C.VALUE_OF_RETAINED_LEARNER) -> pd.DataFrame:
     """Per learner: EV(intervene) = (p0+u)V - cost; EV(no action) = p0 V. Sunk costs ignored."""
     um = segment_uplift_matrix(seg["persona"].tolist())
@@ -150,13 +157,14 @@ def decision_tree_ev(seg: pd.DataFrame, value: float = C.VALUE_OF_RETAINED_LEARN
 
 
 def optimise_allocation(seg_sizes: dict[str, int], budget: float, tutor_hours: float,
-                        value: float = C.VALUE_OF_RETAINED_LEARNER) -> dict:
+                        value: float = C.VALUE_OF_RETAINED_LEARNER, uplifts: pd.DataFrame | None = None) -> dict:
     """max sum x_{s,i} * uplift_{s,i}  s.t. budget, tutor minutes, sum_i x_{s,i} <= n_s, x >= 0.
 
     Only options with uplift x value >= cost (non-negative expected net value) are eligible.
     The allocation is solved in whole learners (MILP); the LP relaxation supplies the shadow prices.
+    ``uplifts``: alternative uplift assumptions in the format of ``segment_uplift_matrix`` (sensitivity analysis).
     """
-    um = segment_uplift_matrix(list(seg_sizes))
+    um = segment_uplift_matrix(list(seg_sizes)) if uplifts is None else uplifts
     # economically dominated options (expected value of the uplift below its cost) are not offered
     um = um[um["uplift"] * value >= um["cost"]].reset_index(drop=True)
     n = len(um)

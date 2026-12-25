@@ -15,12 +15,10 @@ spark-warehouse/
 metastore_db/
 derby.log
 .streamlit/secrets.toml
-# report, slides and generated figures/tables/metrics are submitted separately (not in the repo)
+# report, slides and generated figures, tables and metrics (submitted separately)
 reports/
-# internal team material and report/slide builders (kept locally only)
+# local files
 docs/DEMO_SCRIPT.md
-scripts/build_reports.py
-scripts/build_slides.py
-# scratch files
+scripts/build_*.py
 scripts/_*.py
 data/interim/_*

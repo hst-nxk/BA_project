@@ -41,6 +41,10 @@ def test_segment_trend_flags_three_consistent_moves_only():
     assert not segment_trend(small)["flag"].iloc[0]
 
 
+needs_app_data = pytest.mark.skipif(not (C.APP_DATA / "serving_constants.json").exists(), reason="run the notebooks first")
+
+
+@needs_app_data
 def test_features_from_raw_definitions():
     r = RawActivityProfile(course_length_days=209, active_days=21, last_active_day=200, total_clicks=420,
                            deadline_window_clicks=126, deadline_window_days=21, scheduled_assessments=6,
@@ -56,10 +60,39 @@ def test_features_from_raw_definitions():
     assert f["forum_posts_per_week"] == pytest.approx(3 / 30)
 
 
-def test_raw_profile_rejects_inconsistent_input():
+VALID_RAW = dict(course_length_days=240, active_days=30, last_active_day=235, total_clicks=450, deadline_window_clicks=260,
+                 deadline_window_days=27, scheduled_assessments=9, scores=[55, 60, 48], submissions_last_24h=1,
+                 videos_started=10, videos_completed=5, logins=45, night_logins=20)
+
+
+def test_raw_profile_accepts_consistent_input():
+    RawActivityProfile(**VALID_RAW)
+    RawActivityProfile(**VALID_RAW, weekly_clicks=[150, 0, 300])
+    RawActivityProfile(active_days=0, total_clicks=0, scheduled_assessments=5)          # registered, never started
+
+
+@pytest.mark.parametrize("change", [
+    {"videos_completed": 11},                              # completed > started
+    {"last_active_day": 300},                              # after the course end
+    {"days_elapsed": 300},                                 # observed longer than the course
+    {"days_elapsed": 28, "active_days": 10},               # last activity after the observed period
+    {"last_active_day": 5},                                # 30 active days within 6 days
+    {"last_active_day": None},
+    {"total_clicks": 20, "deadline_window_clicks": 0},     # fewer clicks than active days
+    {"active_days": 0},                                    # clicks without an active day
+    {"deadline_window_clicks": 2000},                      # more deadline clicks than clicks
+    {"weekly_clicks": [-5, 455]},
+    {"weekly_clicks": [100, 100]},                         # does not add up to total_clicks
+    {"scores": [float("nan")]},
+    {"scores": [101]},
+    {"scheduled_assessments": 2},                          # more scores than assessments
+    {"submissions_last_24h": 4},
+    {"logins": 0, "night_logins": 0},                      # activity without a login
+    {"night_logins": 46},
+])
+def test_raw_profile_rejects_impossible_input(change):
     with pytest.raises(ValueError):
-        RawActivityProfile(active_days=5, last_active_day=3, total_clicks=10, scheduled_assessments=2,
-                           videos_started=1, videos_completed=3)
+        RawActivityProfile(**{**VALID_RAW, **change})
 
 
 @pytest.mark.skipif(not (C.PROCESSED / "learner_segments.parquet").exists(), reason="run the notebooks first")
@@ -81,6 +114,20 @@ def test_cleaned_sessions_are_valid():
     assert not s.user_agent.str.contains("python-requests").any()
 
 
+@pytest.mark.skipif(not (C.PROCESSED / "learner_segments.parquet").exists(), reason="run the notebooks first")
+def test_data_dictionary_covers_every_generated_column():
+    import re
+
+    import pyarrow.parquet as pq
+    from edtech import data_dictionary
+
+    documented = {name.strip() for d in data_dictionary.D for name in re.split(r"\s/\s", d["column"])}
+    files = [*C.SYNTHETIC.glob("*.parquet"), C.PROCESSED / "learner_segments.parquet"]
+    for f in files:
+        missing = [c for c in pq.read_schema(f).names if c not in documented and not c.startswith("z_")]
+        assert not missing, f"{f.name}: {missing}"
+
+
 @needs_model
 def test_api_end_to_end():
     from fastapi.testclient import TestClient
@@ -96,4 +143,33 @@ def test_api_end_to_end():
     assert c.post("/predict", json={**ok, "avg_score_scheduled": 101}).status_code == 422
     zero = {k: 0 for k in ok} | {"recency_fraction": 1.0}
     assert c.post("/predict", json=zero).json()["segment_id"] == "S0"
+    raw = c.post("/predict/raw", json=VALID_RAW)
+    assert raw.status_code == 200 and raw.json()["persona"] == "Last-minute Crammers"
+    assert c.post("/predict/raw", json={**VALID_RAW, "last_active_day": 300}).status_code == 422
+    # NaN is legal in Python's JSON dialect: it must give a 422, not a server error
+    r = c.post("/predict", content='{"recency_fraction": NaN}', headers={"content-type": "application/json"})
+    assert r.status_code == 422 and "recency_fraction" in r.text
     assert c.get("/learners/1").status_code == 404
+
+
+@needs_model
+def test_documented_examples_work():
+    """Every example that /docs offers under "Try it out" is a valid request."""
+    from fastapi.testclient import TestClient
+    from app.api.main import app
+
+    c = TestClient(app)
+    spec, sent = c.get("/openapi.json").json(), 0
+    for path, operations in spec["paths"].items():
+        for method, op in operations.items():
+            if "requestBody" in op:
+                model = op["requestBody"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[1]
+                for body in spec["components"]["schemas"][model]["examples"]:
+                    assert c.request(method, path, json=body).status_code == 200, (path, body)
+                    sent += 1
+            for param in op.get("parameters", []):
+                for persona, example in param.get("examples", {}).items():
+                    r = c.request(method, path.replace("{" + param["name"] + "}", str(example["value"])))
+                    assert r.status_code == 200 and persona in {e["persona"].removesuffix("s") for e in r.json()["enrollments"]}
+                    sent += 1
+    assert sent == 7   # one body for each of the three predict endpoints and four learner IDs

@@ -20,14 +20,39 @@ import plotly.graph_objects as go  # noqa: E402
 import requests  # noqa: E402
 import streamlit as st  # noqa: E402
 import streamlit.components.v1 as components  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
 
 from edtech import config as C  # noqa: E402
 from edtech.serving import RawActivityProfile, features_from_raw, load_model, load_personas, load_rules, predict_features  # noqa: E402
 
-COLORS = {"Non-starters": "#8a8984", "At-risk Disengaged": "#e34948", "Last-minute Crammers": "#eb6834",
+COLORS = {"Non-starters": "#8a8984", "At-risk Disengaged": "#e34948", "Last-minute Crammers": "#6250d6",
           "Consistent Achievers": "#1baf7a", "Steady Independent Learners": "#2a78d6"}
 ORDER = ["Consistent Achievers", "Last-minute Crammers", "At-risk Disengaged", "Non-starters"]
 STATUS = {"GREEN": "🟢", "AMBER": "🟠", "RED": "🔴"}
+# plain-language names for instructors: (label, shown as a percentage?)
+LABELS = {
+    "recency_fraction": ("Time since last activity (share of course)", True),
+    "active_day_fraction": ("Days with activity", True),
+    "clicks_per_active_day": ("Clicks per active day", False),
+    "weekly_cv_active_span": ("Variation between weeks", False),
+    "deadline_click_ratio": ("Deadline concentration (1 = even)", False),
+    "avg_score_scheduled": ("Average score (missing work = 0)", False),
+    "last_minute_submission_share": ("Work submitted in the final 24 h", True),
+    "video_completion_rate": ("Videos finished", True),
+    "forum_posts_per_week": ("Forum posts per week", False),
+    "night_login_share": ("Logins at night (22:00-06:00)", True),
+}
+
+
+def label(feature: str) -> str:
+    return LABELS.get(feature, (feature, False))[0]
+
+
+def show(feature: str, value: float) -> str:
+    if pd.isna(value):
+        return "–"
+    return f"{value:.0%}" if LABELS.get(feature, ("", False))[1] else f"{value:.2f}"
+
 
 st.set_page_config(page_title="Learner Segments", page_icon="🎓", layout="wide")
 
@@ -62,6 +87,17 @@ def predict(features: dict) -> dict:
     return {**predict_features([features])[0], "_source": "in-process model"}
 
 
+@st.cache_data
+def examples(table: pd.DataFrame) -> dict[str, int]:
+    """One clear example learner per segment: a single enrollment that lies well inside its segment."""
+    single = table[~table.id_student.duplicated(keep=False)]
+    out = {}
+    for persona, g in single.groupby("persona"):
+        g = g.sort_values(["assignment_confidence", "id_student"], ascending=[False, True])
+        out[persona] = int(g.id_student.iloc[len(g) // 10])
+    return out
+
+
 personas = load_personas()
 seg_meta = {s["name"]: s for s in personas["segments"]}
 df = lookup()
@@ -90,34 +126,36 @@ with tab_over:
     sz = d.persona.value_counts().rename_axis("persona").reset_index(name="enrollments")
     fig = px.bar(sz, x="enrollments", y="persona", orientation="h", color="persona", color_discrete_map=COLORS,
                  text=sz.enrollments.map("{:,}".format), category_orders={"persona": ORDER})
-    fig.update_traces(textposition="outside", cliponaxis=False)
-    fig.update_layout(showlegend=False, title="Segment size", yaxis_title=None, height=360)
+    fig.update_traces(textposition="outside", cliponaxis=False, offsetgroup="all", width=0.6)  # one bar per row, centred on its label
+    fig.update_layout(showlegend=False, title="Segment size", yaxis_title=None, height=360, xaxis_range=[0, 1.18 * sz.enrollments.max()])
     c1.plotly_chart(fig, use_container_width=True)
     out = pd.crosstab(d.persona, d.final_result, normalize="index").reset_index().melt(id_vars="persona", var_name="final_result", value_name="share")
     fig = px.bar(out, x="share", y="persona", color="final_result", orientation="h",
                  color_discrete_map={"Distinction": "#1baf7a", "Pass": "#2a78d6", "Fail": "#eda100", "Withdrawn": "#e34948"},
                  category_orders={"final_result": ["Distinction", "Pass", "Fail", "Withdrawn"], "persona": ORDER})
-    fig.update_layout(title="Final result by segment", yaxis_title=None, height=360, xaxis_tickformat=".0%", barmode="stack")
-    fig.update_traces(offsetgroup="all")  # px assigns one offsetgroup per colour, which defeats stacking
+    fig.update_layout(title="Final result by segment", yaxis_title=None, height=360, xaxis_tickformat=".0%", barmode="stack", legend_title=None)
+    fig.update_traces(offsetgroup="all", width=0.6)  # px assigns one offsetgroup per colour, which defeats stacking
     c2.plotly_chart(fig, use_container_width=True)
     mix = pd.crosstab(d.code_presentation, d.persona, normalize="index").reset_index().melt(id_vars="code_presentation", value_name="share")
     fig = px.line(mix, x="code_presentation", y="share", color="persona", color_discrete_map=COLORS, markers=True)
-    fig.update_layout(title="Segment share by cohort", yaxis_tickformat=".0%", height=330)
+    fig.update_layout(title="Segment share by cohort", yaxis_tickformat=".0%", height=330, xaxis_title="cohort", yaxis_rangemode="tozero", legend_title=None)
     st.plotly_chart(fig, use_container_width=True)
 
 # ------------------------------------------------------------------------------------- profiles
 with tab_prof:
     feats = personas["features"]
     rows = [{"persona": s["name"], **{f: s["profile_medians"][f] for f in feats}} for s in personas["segments"] if s["name"] != "Non-starters"]
-    prof = pd.DataFrame(rows).set_index("persona")
+    prof = pd.DataFrame(rows).set_index("persona").T
+    prof = pd.DataFrame({c: [show(f, v) for f, v in prof[c].items()] for c in prof}, index=[label(f) for f in prof.index])
     pct = df[df.persona != "Non-starters"][feats].rank(pct=True).groupby(df.persona).median()
     fig = go.Figure()
     for p in pct.index:
-        fig.add_trace(go.Scatterpolar(r=list(pct.loc[p]) + [pct.loc[p].iloc[0]], theta=feats + [feats[0]], name=p,
+        fig.add_trace(go.Scatterpolar(r=list(pct.loc[p]) + [pct.loc[p].iloc[0]], theta=[label(f) for f in feats + feats[:1]], name=p,
                                       line=dict(color=COLORS.get(p)), fill="toself", opacity=0.55))
     fig.update_layout(title="Behavioural fingerprint (median percentile)", polar=dict(radialaxis=dict(range=[0, 1])), height=520)
     st.plotly_chart(fig, use_container_width=True)
-    st.dataframe(prof.T.style.format("{:.2f}"), use_container_width=True)
+    st.caption("Median of each behaviour per segment")
+    st.dataframe(prof, use_container_width=True)
     for s in personas["segments"]:
         with st.expander(f"{s['segment_id']} · {s['name']} — {s['kpis']['share']:.0%} of enrollments, pass rate {s['kpis']['pass_rate']:.0%}"):
             st.write(s["description"])
@@ -131,8 +169,10 @@ with tab_prof:
 # --------------------------------------------------------------------------------------- lookup
 with tab_look:
     st.subheader("Look up a learner's segment")
+    ex = examples(df)
+    st.caption("Example IDs: " + " · ".join(f"{p} **{ex[p]}**" for p in ORDER if p in ex))
     c1, c2, c3 = st.columns([2, 1, 1])
-    sid = c1.text_input("Learner ID (id_student)", value=str(df.id_student.iloc[0]))
+    sid = c1.text_input("Learner ID (id_student)", value=str(ex.get("Last-minute Crammers", df.id_student.iloc[0])))
     try:
         r = df[df.id_student == int(sid)]
     except ValueError:
@@ -151,14 +191,15 @@ with tab_look:
         m4.metric("Assignment confidence", f"{row.assignment_confidence:.0%}", help="1 − d(nearest)/d(second nearest centroid)")
         if row.is_atypical:
             st.info("Atypical profile: far from every segment centre — review individually.")
-        comp = pd.DataFrame({"this learner": row[feats].astype(float), "segment median": pd.Series(meta["profile_medians"])[feats]})
-        st.dataframe(comp.style.format("{:.3f}"), use_container_width=True)
+        medians = meta["profile_medians"]
+        comp = pd.DataFrame({"this learner": [show(f, float(row[f])) for f in feats],
+                             "segment median": [show(f, medians[f]) for f in feats]}, index=[label(f) for f in feats])
+        st.dataframe(comp, use_container_width=True, height=388)
         rec = meta["recommendations"]
         st.success(f"**Recommended support:** {rec['support']}\n\n**Pacing:** {rec['pacing']}\n\n**Content:** {rec['content']}")
         st.caption(f"Historical outcome (not used by the model): {row.final_result}")
     elif sid.isdigit():
         st.warning("No enrollment found for this learner ID.")
-    st.caption("Example IDs: " + ", ".join(str(x) for x in df.groupby("persona").id_student.first().tolist()))
 
 # ----------------------------------------------------------------------------------- new learner
 with tab_new:
@@ -173,7 +214,7 @@ with tab_new:
         last_day = a.number_input("Last active course day", 0, 400, 230)
         total_clicks = a.number_input("Total resource clicks", 0, 1_000_000, 1200)
         dl_clicks = b.number_input("Clicks on deadline days (incl. 2 days before)", 0, 1_000_000, 300)
-        dl_days = b.number_input("Number of such days in course", 1, 400, 27)
+        dl_days = b.number_input("Number of such days in the observed period", 1, 400, 27)
         sched = b.number_input("Scheduled assessments", 1, 50, 9)
         scores = b.text_input("Scores of submitted assessments (comma separated)", "72, 80, 65, 77, 70, 68, 81")
         last24 = b.number_input("Submissions made in final 24 h", 0, 50, 2)
@@ -195,12 +236,14 @@ with tab_new:
             st.markdown(f"### → {res['segment_id']} · <span style='color:{COLORS.get(res['persona'])}'>{res['persona']}</span>",
                         unsafe_allow_html=True)
             st.caption(f"confidence {res['assignment_confidence']:.0%} · source: {res['_source']}")
-            st.write("**Main drivers (standardised):** " + ", ".join(f"{d['feature']} = {d['value']} (z = {d['z']})" for d in res["top_drivers"]))
+            st.write("**Main drivers (standardised):** " + ", ".join(f"{label(d['feature'])}: {show(d['feature'], d['value'])} (z = {d['z']})" for d in res["top_drivers"]))
             if res.get("recommendations"):
                 st.success(f"**Support:** {res['recommendations']['support']}\n\n**Pacing:** {res['recommendations']['pacing']}")
             st.json({k: round(v, 4) for k, v in feats_.items()}, expanded=False)
-        except Exception as exc:
-            st.error(f"Invalid profile: {exc}")
+        except ValidationError as exc:
+            st.error("This profile is not possible: " + "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors()))
+        except ValueError:
+            st.error("Scores must be numbers separated by commas, for example: 72, 80, 65")
 
 # ------------------------------------------------------------------------------------ monitoring
 with tab_mon:

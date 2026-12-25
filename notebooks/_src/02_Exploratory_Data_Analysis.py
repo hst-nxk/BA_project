@@ -110,7 +110,7 @@ U.save_table(cm.round(3).reset_index(names="feature"), "m2_spearman")
 
 # %% [markdown]
 # * A **volume/frequency block** (clicks, active days, logins, submission, score) is highly inter-correlated
-#   (ρ 0.7–0.99): one or two representatives are enough for clustering (Lecture 9: minimal redundancy).
+#   (ρ 0.69–0.98): one or two representatives are enough for clustering (Lecture 9: minimal redundancy).
 # * **Pacing** variables — deadline click ratio, burstiness within the active span, last-minute submissions, night
 #   logins — are nearly independent of volume (|ρ| < 0.25). They describe *how* someone studies, not *how much*,
 #   which is exactly what distinguishes a "crammer" from a "steady" learner with similar totals.
@@ -236,13 +236,14 @@ ax[0].set(title="Weekly clicks per enrollment (exponential smoothing, α=0.3)", 
 ax[0].legend()
 f = day[(day.code_module == "FFF") & (day.code_presentation == "2014J")].groupby("date").clicks.sum()
 f = f.reindex(range(0, 270), fill_value=0) / (df.code_module.eq("FFF") & df.code_presentation.eq("2014J")).sum()
-ax[1].plot(f.index, f.values, color=V.GRID, lw=1, label="daily")
+ax[1].plot(f.index, f.values, color="#bdbbb4", lw=1, label="daily")
 ax[1].plot(f.index, f.rolling(7, center=True).mean(), color=V.CATEGORICAL[0], label="7-day moving average")
 asm = pd.read_csv(C.RAW / "assessments.csv", na_values="?")
 for d in asm[(asm.code_module == "FFF") & (asm.code_presentation == "2014J") & (asm.assessment_type == "TMA")].date.dropna():
     ax[1].axvline(d, color=V.CATEGORICAL[1], ls="--", lw=1)
 ax[1].set(title="FFF 2014J daily clicks per enrollment; dashed = TMA deadlines", xlabel="course day", ylabel="clicks / enrollment")
-ax[1].legend(); V.save(fig, "m2_time_series"); plt.show()
+ax[1].legend(loc="upper center", frameon=True, facecolor=V.SURFACE, edgecolor="none", framealpha=1)
+fig.tight_layout(); V.save(fig, "m2_time_series"); plt.show()
 
 # %% [markdown]
 # The series has a **downward trend** (attrition), a **"seasonal" component tied to the assessment calendar**
@@ -296,7 +297,7 @@ dice.head(10)
 pivot = con.execute("""
 PIVOT (SELECT registration_period, final_result FROM fact_enrollment WHERE code_presentation = '2014J')
 ON final_result USING COUNT(*) GROUP BY registration_period ORDER BY registration_period""").df()
-con.close(); U.save_table(rollup, "m2_olap_rollup"); U.save_table(pivot, "m2_olap_pivot"); pivot
+con.close(); U.save_table(rollup, "m2_olap_rollup"); U.save_table(dice, "m2_olap_dice"); U.save_table(pivot, "m2_olap_pivot"); pivot
 
 # %% [markdown]
 # ## Key EDA insights

@@ -8,7 +8,7 @@
 # This notebook (Data Engineer role) covers:
 # 1. Business problem, decision makers and KPIs (engagement score, at-risk learner rate, intervention cost)
 # 2. Acquisition and integrity check of the OULAD base data
-# 3. Big-data ETL of the 10.6M-row clickstream with **PySpark** (DataFrame API + Pair RDD, Lectures 5–6)
+# 3. Big-data ETL of the 10.7M-row clickstream with **PySpark** (DataFrame API + Pair RDD, Lectures 5–6)
 # 4. Integration of the seven OULAD tables at enrollment grain
 # 5. Generation of the **synthetic behavioural extension** (Faker + conditional business logic)
 # 6. Validation of the synthetic data's realism and the **data dictionary**
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path.cwd().parent / "src")) if (Path.cwd().parent / "src"
 import numpy as np, pandas as pd, matplotlib.pyplot as plt
 from edtech import config as C, etl_spark, oulad, synthetic, data_dictionary, utils as U, viz as V
 pd.set_option("display.max_columns", 40); pd.set_option("display.width", 200)
-print("Project root:", C.ROOT)
+print("Project folder:", C.ROOT.name)
 
 # %% [markdown]
 # ## 1. Business understanding
@@ -62,17 +62,15 @@ catalogue
 # is assumed to be **USD 400** (contribution margin / retained fee).
 #
 # ## 2. Data acquisition and integrity
-# OULAD (Kuzilek et al., 2017, CC BY 4.0) — the Kaggle mirror required by the brief has identical content to the
-# UCI archive used here. File hashes are checked against the manifest recorded at download time.
+# OULAD (Kuzilek et al., 2017, CC BY 4.0) is the Kaggle dataset required by the brief. The Open University also
+# publishes it in the UCI repository. The two copies were compared table by table: they hold the same rows and values,
+# and only the marker of a missing value differs (UCI `?`, Kaggle empty). Every file is checked against the recorded
+# SHA-256 hashes of both copies.
 
 # %%
-manifest = json.loads((C.RAW / "raw_manifest.json").read_text())
-rows = []
-for name, meta in manifest["files"].items():
-    p = C.RAW / name
-    if p.suffix == ".csv" and p.exists():
-        rows.append({"file": name, "bytes": p.stat().st_size, "sha256_matches_manifest": U.sha256(p) == meta["sha256"]})
-integrity = pd.DataFrame(rows); integrity
+integrity = oulad.verify_raw()
+assert integrity.verified.all(), "raw files differ from the recorded OULAD release"
+integrity
 
 # %%
 t = oulad.read_raw()
@@ -96,7 +94,7 @@ scales = pd.DataFrame([
 
 # %% [markdown]
 # ## 3. Big-data ETL with PySpark (Lectures 5–6)
-# `studentVle.csv` has 10.6M rows (454 MB). Spark reads it with an explicit schema, broadcasts the small `vle`
+# `studentVle.csv` has 10.7M rows (454 MB). Spark reads it with an explicit schema, broadcasts the small `vle`
 # dimension (activity types), and aggregates with the **DataFrame API** to one row per enrollment × day. A
 # **Pair RDD** job (`map → reduceByKey`) recomputes total clicks per enrollment as an independent check.
 
@@ -215,15 +213,16 @@ tr = traits.set_index(C.KEY)
 h = clean.join(tr["trait_chronotype"], on=C.KEY)
 for ch, col in zip(["morning", "afternoon", "evening", "night"], V.CATEGORICAL):
     ax[0].hist(h.loc[h.trait_chronotype == ch, "login_hour"], bins=24, range=(0, 24), histtype="step", lw=2, color=col, label=ch, density=True)
-ax[0].set(title="Login hour by simulated chronotype", xlabel="hour of day", ylabel="density"); ax[0].legend()
+ax[0].set(title="Login hour by simulated chronotype", xlabel="hour of day", ylabel="density", ylim=(0, 0.25)); ax[0].legend(ncol=2, loc="upper center")
 ax[1].hist(np.log10(clean.session_minutes.dropna().clip(lower=0.1)), bins=60, color=V.CATEGORICAL[0])
 ax[1].set(title="Session duration (log10 minutes)", xlabel="log10(minutes)", ylabel="sessions")
 order = ["Distinction", "Pass", "Fail", "Withdrawn"]
 data = [chk.loc[chk.final_result == o, "vcr"].dropna() for o in order]
 b = ax[2].boxplot(data, tick_labels=order, showfliers=False, patch_artist=True)
 for patch, o in zip(b["boxes"], order): patch.set_facecolor(V.OUTCOME_COLORS[o]); patch.set_alpha(0.6)
-ax[2].set(title="Video completion rate by real final result", ylabel="completed / started")
-V.save(fig, "m1_synthetic_validation"); plt.show()
+ax[2].axhline(1, color=V.TEXT2, ls=":", lw=1)  # values above 1 are the injected defect removed in Module 3
+ax[2].set(title="Video completion by real final result", ylabel="completed / started")
+fig.tight_layout(); V.save(fig, "m1_synthetic_validation"); plt.show()
 
 # %%
 fig, ax = plt.subplots(figsize=(7, 4))
@@ -244,7 +243,7 @@ ax.legend(); V.save(fig, "m1_submission_lead_time"); plt.show()
 # * **Hours before deadline vs real days early (ρ ≈ 0.91)** — the day is real, the synthetic part is the *hour*,
 #   which is what separates a submission at 09:00 from one at 23:30 on deadline day (the "last-minute" signal).
 # * **Forum posts vs forum clicks (ρ ≈ 0.82)** — posting is proportional to forum presence but varies by sociability.
-# * **Video completion vs score (ρ ≈ 0.49)** and **night logins vs deadline clicking (ρ ≈ 0.22)** — moderate links:
+# * **Video completion vs score (ρ ≈ 0.49)** and **night logins vs deadline clicking (ρ ≈ 0.21)** — moderate links:
 #   these fields add behavioural information rather than copying OULAD.
 #
 # Deadline-driven learners submit inside the last 24 hours far more often, the behaviour the brief asks us to capture.

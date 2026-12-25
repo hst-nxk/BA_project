@@ -1,4 +1,5 @@
-# Full analytics pipeline (notebooks 01-08, reports). Requires Java 8+ for PySpark (falls back to pandas otherwise).
+# Full analytics pipeline (notebooks 01-07) and tests. Tested with Python 3.10, 3.11 and 3.12.
+# PySpark needs Java 8, 11 or 17 and Python 3.10 or 3.11; otherwise pandas aggregates the click log (same output tables).
 -r requirements.txt
 pyspark==3.5.3
 duckdb==1.5.6
@@ -11,7 +12,4 @@ nbclient==0.11.0
 nbformat==5.11.1
 ipykernel==7.3.0
 openpyxl==3.1.5
-python-docx==1.2.0
-python-pptx==1.0.2
-reportlab==5.1.0
 pytest==9.2.0

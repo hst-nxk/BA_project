@@ -6,10 +6,28 @@ Observation window: course days 0..L, where L = module_presentation_length.
 """
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pandas as pd
 
 from . import config as C
+from .utils import sha256
+
+
+def verify_raw() -> pd.DataFrame:
+    """Compare every raw file with the hashes recorded in data/raw/raw_manifest.json (UCI or Kaggle copy)."""
+    manifest = json.loads((C.RAW / "raw_manifest.json").read_text())
+    rows = []
+    for name, meta in manifest["files"].items():
+        if not name.endswith(".csv"):
+            continue
+        p = C.RAW / name
+        h = sha256(p) if p.exists() else None
+        same = [src for src, key in (("UCI", "sha256"), ("Kaggle", "sha256_kaggle")) if h and h == meta.get(key)]
+        rows.append({"file": name, "bytes": p.stat().st_size if p.exists() else 0,
+                     "verified": bool(same), "identical_to": " and ".join(same) or "-"})
+    return pd.DataFrame(rows)
 
 
 def read_raw() -> dict[str, pd.DataFrame]:

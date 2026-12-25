@@ -15,13 +15,13 @@
   },
   "latest": {
     "batch": "2014J",
-    "evaluated_at": "2026-12-15T05:25:17+00:00",
+    "evaluated_at": "2026-12-22T03:18:31+00:00",
     "n_reference": 21333,
     "n_current": 11260,
     "features_red": 0,
     "max_segment_shift_pp": 4.913212453891308,
     "segment_chi2_pvalue": 5.41305383049548e-21,
-    "mean_centroid_shift_sd": 0.26657543462653494,
+    "mean_centroid_shift_sd": 0.2665754346265348,
     "centroid_shifts_sd": [
       0.191,
       0.378,
@@ -222,13 +222,13 @@
   },
   "stress_test": {
     "batch": "stress scenario (simulated)",
-    "evaluated_at": "2026-12-15T05:25:28+00:00",
+    "evaluated_at": "2026-12-22T03:18:38+00:00",
     "n_reference": 21333,
     "n_current": 11260,
     "features_red": 6,
     "max_segment_shift_pp": 19.87768847520569,
     "segment_chi2_pvalue": 0.0,
-    "mean_centroid_shift_sd": 1.8279523182856068,
+    "mean_centroid_shift_sd": 1.8279523182856072,
     "centroid_shifts_sd": [
       1.337,
       1.842,

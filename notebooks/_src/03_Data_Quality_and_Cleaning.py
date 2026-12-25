@@ -95,16 +95,31 @@ enr_clean = K.clean_oulad(t, enr, log)
 o = enr_clean.groupby(["code_module", "code_presentation"]).agg(enrollments=("id_student", "size"),
                                                                  extreme_click_outliers=("clicks_extreme_outlier", "sum"))
 print("Extreme click outliers:", int(enr_clean.clicks_extreme_outlier.sum()))
-fig, ax = plt.subplots(figsize=(10, 4))
 x = enr_clean[enr_clean.total_clicks > 0]
-ax.boxplot([np.log1p(x.loc[x.code_module == m, "total_clicks"]) for m in sorted(x.code_module.unique())],
-           tick_labels=sorted(x.code_module.unique()), flierprops={"markersize": 2, "alpha": 0.3})
-ax.set(title="log(1 + clicks) by module — outliers are high but plausible activity", ylabel="log(1 + total clicks)")
-V.save(fig, "m3_click_outliers"); plt.show()
+results = ["Distinction", "Pass", "Fail", "Withdrawn"]
+res = pd.crosstab(x.clicks_extreme_outlier, x.final_result, normalize="index")[results]
+res.index = ["other active learners", "extreme click outliers"]
+res.insert(0, "enrollments", x.clicks_extreme_outlier.value_counts().sort_index().to_numpy())
+U.save_table(res.round(4).reset_index(names="group"), "m3_click_outlier_results"); res.round(3)
+
+# %%
+fig, ax = plt.subplots(1, 2, figsize=(14, 4.2), gridspec_kw={"width_ratios": [1.25, 1]})
+mods = sorted(x.code_module.unique()); jitter = np.random.default_rng(C.SEED)
+for flag, col, size, alpha in [(0, V.CATEGORICAL[0], 4, 0.12), (1, V.CATEGORICAL[7], 9, 0.7)]:
+    g = x[x.clicks_extreme_outlier == flag]
+    ax[0].scatter(g.code_module.map(mods.index) + jitter.uniform(-0.32, 0.32, len(g)), g.total_clicks, s=size, alpha=alpha, color=col, lw=0)
+    ax[0].scatter([], [], s=25, color=col, label=res.index[flag])
+ax[0].set_yscale("log"); ax[0].set_ylim(0.8, 2e5); ax[0].set_xticks(range(len(mods)), mods)
+ax[0].set(title="Total clicks by module (fences set per presentation)", ylabel="total clicks (log scale)")
+ax[0].legend(ncol=2, loc="upper center")
+res[results].plot.barh(stacked=True, ax=ax[1], color=[V.OUTCOME_COLORS[c] for c in results], width=0.55, edgecolor=V.SURFACE)
+ax[1].set(title="Final result of the two groups", xlabel="share of enrollments", xlim=(0, 1))
+ax[1].legend(ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.17))
+fig.tight_layout(); V.save(fig, "m3_click_outliers"); plt.show()
 
 # %% [markdown]
-# These learners are genuinely very active (they pass at higher rates); deleting them would remove the most engaged
-# learners. Decision: **keep and flag**, and reduce leverage with a power transform + winsorisation inside the
+# These learners are genuinely very active: 93% of them pass, against 53% of the other active learners. Deleting them
+# would remove the most engaged learners. Decision: **keep and flag**, and reduce leverage with a power transform + winsorisation inside the
 # feature pipeline (Lecture 7 options: "do nothing", "enforce bounds", "binning/transform").
 #
 # ### 3b. Multivariate: bot-like accounts

@@ -136,7 +136,7 @@ U.save_table(red, "m4_redundant_pairs"); red
 
 # %%
 decisions = pd.DataFrame([
-    ("recency_fraction", "keep", "R of RFM; ρ = −0.80 with active days is at the threshold but measures a distinct concept (drop-off timing)"),
+    ("recency_fraction", "keep", "R of RFM; ρ = −0.799 with active days, just below the 0.80 cut-off, and a distinct concept (drop-off timing)"),
     ("active_day_fraction", "keep", "F of RFM; real data; represents the frequency block"),
     ("logins_per_week / login_week_coverage", "drop", "ρ ≥ 0.96 with active_day_fraction — same information (synthetic anchored to it)"),
     ("total_clicks / clicks_per_week", "drop", "ρ ≥ 0.92 with active_day_fraction"),

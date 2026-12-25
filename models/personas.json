@@ -4,7 +4,7 @@
       "segment_id": "S0",
       "name": "Non-starters",
       "color": "#8a8984",
-      "description": "Registered but never opened the course materials in the course window. 88% withdraw; most never submit anything. The decision window is the first four weeks: reminders from day 10, a tutor-outreach priority list on day 28 (capacity permitting).",
+      "description": "Registered but never opened the course materials in the course window. 89% withdraw and almost none submits anything. The decision window is the first four weeks: reminders from day 10, a tutor-outreach priority list on day 28 (capacity permitting).",
       "kpis": {
         "enrollments": 4093.0,
         "share": 0.126,
@@ -47,7 +47,7 @@
       "segment_id": "S1",
       "name": "Consistent Achievers",
       "color": "#1baf7a",
-      "description": "Study on ~40% of course days at an even pace, submit everything with a median 41 h to spare, complete ~76% of videos and post in forums. 90% pass, 22% with distinction.",
+      "description": "Study on ~40% of course days at an even pace, submit everything with a median 41 h to spare, complete ~76% of videos and post in forums. 90% pass, a quarter of them with distinction.",
       "kpis": {
         "enrollments": 10468.0,
         "share": 0.321,
@@ -89,7 +89,7 @@
     {
       "segment_id": "S2",
       "name": "Last-minute Crammers",
-      "color": "#eb6834",
+      "color": "#6250d6",
       "description": "Active on ~14% of days, with study concentrated on deadline days (3.4x the uniform rate) and bursty weeks; a quarter of work is submitted in the final 24 h (median lead time under 3 hours) and night logins are more common. They submit most work (89%) and score 58 on average: half pass, a third fail - the most 'movable' group.",
       "kpis": {
         "enrollments": 11222.0,

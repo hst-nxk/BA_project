@@ -39,7 +39,6 @@ pd.DataFrame(MON.TRIGGERS, index=["threshold"]).T
 # | Mean matched centroid shift | > 0.30 SD | > 0.50 SD | personas' meaning changes |
 # | Atypical learners (beyond training p95 distance) | > 8% | > 15% | expected 5% by construction |
 # | Silhouette drop vs training | — | > 0.05 | structure weakening |
-#
 # | Multi-cohort trend | same segment moves in the same direction for 3 consecutive cohort steps, ≥ 5 pp in total | — | slow drift that no single batch reveals |
 #
 # **Decision rule:** ≥ 2 RED checks → **RE-CLUSTER** (retrain on recent cohorts, re-validate personas);
@@ -73,9 +72,9 @@ pd.DataFrame(ev14["metrics"]).head(12)
 # %% [markdown]
 # **2014J verdict: INVESTIGATE — because of the trend, not the batch.** Every single-batch check is GREEN: all PSI
 # values are below 0.10, segment shares move by less than 5 pp against the reference, the refitted centroids sit
-# 0.27 SD from production (below the 0.30 AMBER line) and 4.7% of learners are atypical — exactly the 5% expected.
+# 0.27 SD from production (below the 0.30 AMBER line) and 4.7% of learners are atypical, close to the 5% expected.
 # The multi-cohort check, however, is AMBER: the Last-minute Crammer share has risen in three consecutive cohort steps
-# (26.4% → 34.4% → 34.7% → 37.7%, +11.3 pp in total). The model is still valid, so this is **not** a re-cluster: the
+# (26.4% → 34.3% → 34.7% → 37.6%, +11.3 pp in total). The model is still valid, so this is **not** a re-cluster: the
 # playbook action is an analyst review of why more learners concentrate their work on deadlines (assessment calendar,
 # course mix, workload) and a closer look at the next cohort. Note that the KS test rejects "same distribution" for almost every feature (p < 0.05): with ~10,000
 # learners per batch even negligible differences are "significant". That is why the triggers use **effect sizes**
@@ -104,25 +103,30 @@ over_time = pd.DataFrame(rows).round(4); U.save_table(over_time, "m7_stability_o
 # %%
 personas = ["Non-starters", "At-risk Disengaged", "Last-minute Crammers", "Consistent Achievers"]
 fig, ax = plt.subplots(1, 3, figsize=(17, 4.3))
+def limit(a, y, text, color, ls="--"):
+    a.axhline(y, color=color, ls=ls, lw=1)
+    a.text(3.4, y, text, color=V.TEXT2, fontsize=9, ha="right", va="bottom")
 for p in personas:
     ax[0].plot(over_time.presentation, over_time[p], marker="o", color=V.PERSONA_COLORS[p], label=p)
-ax[0].set(title="Segment share by cohort (frozen model)", ylabel="share of enrollments", ylim=(0, 0.5)); ax[0].legend(fontsize=8)
+ax[0].set(title="Segment share by cohort (frozen model)", ylabel="share of enrollments", ylim=(0, 0.52)); ax[0].legend(fontsize=8, ncol=2, loc="upper right")
 ax[1].bar(over_time.presentation, over_time.mean_centroid_shift_sd, color=V.CATEGORICAL[0], width=0.6)
-ax[1].axhline(MON.TRIGGERS["centroid_shift_amber"], color=V.CATEGORICAL[3], ls="--", lw=1, label="AMBER")
-ax[1].axhline(MON.TRIGGERS["centroid_shift_red"], color=V.CATEGORICAL[7], ls="--", lw=1, label="RED")
-ax[1].set(title="Mean centroid shift of a per-cohort refit", ylabel="standard deviations"); ax[1].legend()
-ax[2].bar(over_time.presentation, over_time.atypical_share, color=V.CATEGORICAL[6], width=0.6)
-ax[2].axhline(0.05, color=V.TEXT2, ls=":", lw=1, label="expected 5%")
-ax[2].axhline(MON.TRIGGERS["atypical_share_red"], color=V.CATEGORICAL[7], ls="--", lw=1, label="RED")
-ax[2].set(title="Share of atypical learners", ylabel="share"); ax[2].legend()
+limit(ax[1], MON.TRIGGERS["centroid_shift_amber"], "AMBER above 0.30", V.CATEGORICAL[3])
+limit(ax[1], MON.TRIGGERS["centroid_shift_red"], "RED above 0.50", V.CATEGORICAL[7])
+ax[1].set(title="Mean centroid shift of a per-cohort refit", ylabel="standard deviations", ylim=(0, 0.56))
+ax[2].bar(over_time.presentation, over_time.atypical_share, color=V.CATEGORICAL[0], width=0.6)
+limit(ax[2], MON.TRIGGERS["atypical_share_amber"], "AMBER above 8%", V.CATEGORICAL[3])
+limit(ax[2], MON.TRIGGERS["atypical_share_red"], "RED above 15%", V.CATEGORICAL[7])
+ax[2].axhline(0.05, color=V.TEXT2, ls=":", lw=1)
+ax[2].set(title="Share of atypical learners (dotted: expected 5%)", ylabel="share", ylim=(0, 0.168))
 fig.tight_layout(); V.save(fig, "m7_stability_over_time"); plt.show()
 
 # %% [markdown]
-# The production segmentation is **stable across all four cohorts** (silhouette 0.19–0.22, atypical share 4–6%,
-# refit centroids within 0.15–0.36 SD). There is, however, a slow **trend**: Last-minute Crammers rise in every
-# cohort (26% → 34% → 35% → 38%), while Consistent Achievers fall from 41% (2013B) to 28% (2014B) and recover slightly
-# to 29% in 2014J. Each cohort is within tolerance of the pooled reference, but a steady one-directional move would
-# eventually breach the 10 pp threshold. This is exactly what the multi-cohort trend check in section 1 catches: it
+# The structure of the segmentation is **stable across the four cohorts** (silhouette 0.19–0.22, atypical share 4–6%,
+# refit centroids within 0.15–0.36 SD). The oldest training cohort, 2013B, differs most from the pooled reference
+# (0.36 SD, above the AMBER line, and 7 pp more Consistent Achievers). Behind this is a slow **trend**: Last-minute
+# Crammers rise in every cohort (26% → 34% → 35% → 38%), while Consistent Achievers fall from 41% (2013B) to 28% (2014B)
+# and recover slightly to 29% in 2014J. The newest cohort alone stays inside every batch limit, but a steady
+# one-directional move would eventually breach the 10 pp threshold. This is exactly what the multi-cohort trend check in section 1 catches: it
 # flags the Crammer series (three rises in a row) and turns the 2014J decision into INVESTIGATE.
 
 # %% [markdown]
@@ -147,13 +151,14 @@ x = np.arange(len(FEATS))
 ax[0].barh(x - 0.2, drift14.psi, height=0.4, color=V.CATEGORICAL[0], label="2014J (real)")
 ax[0].barh(x + 0.2, drift_s.psi, height=0.4, color=V.CATEGORICAL[7], label="stress scenario")
 ax[0].axvline(0.10, color=V.CATEGORICAL[3], ls="--", lw=1); ax[0].axvline(0.25, color=V.CATEGORICAL[7], ls="--", lw=1)
-ax[0].set_yticks(x, FEATS); ax[0].set(title="PSI per feature vs reference", xlabel="PSI"); ax[0].legend()
+ax[0].set_yticks(x, FEATS); ax[0].set(title="PSI per feature vs training cohorts", xlabel="PSI (dashed lines: AMBER 0.10, RED 0.25)"); ax[0].legend()
 sh = pd.DataFrame(s14["segment_shares"]).set_index("segment_id")[["reference_share", "current_share"]]
 sh["stress_share"] = pd.DataFrame(s_stress["segment_shares"]).set_index("segment_id")["current_share"]
 names = seg.groupby("segment_id").persona.first()
 sh.index = [names[i] for i in sh.index]
-sh.plot.bar(ax=ax[1], color=[V.GRID, V.CATEGORICAL[0], V.CATEGORICAL[7]], width=0.75, rot=15)
-ax[1].set(title="Segment shares: reference vs 2014J vs stress", ylabel="share")
+sh.columns = ["training cohorts", "2014J (real)", "stress scenario"]
+sh.plot.bar(ax=ax[1], color=["#8a8984", V.CATEGORICAL[0], V.CATEGORICAL[7]], width=0.75, rot=10)
+ax[1].set(title="Segment shares", ylabel="share of enrollments", ylim=(0, 0.6)); ax[1].legend(loc="upper left")
 fig.tight_layout(); V.save(fig, "m7_drift_comparison"); plt.show()
 
 # %% [markdown]

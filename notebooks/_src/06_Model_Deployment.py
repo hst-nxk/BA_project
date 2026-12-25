@@ -87,7 +87,12 @@ bad = [("score above 100", "/predict", {**examples["deadline-driven"], "avg_scor
        ("missing field", "/predict", {k: v for k, v in examples["faded early"].items() if k != "recency_fraction"}),
        ("negative share", "/predict", {**examples["faded early"], "night_login_share": -0.2}),
        ("completed > started videos", "/predict/raw", {**raw, "videos_completed": 99}),
-       ("more scores than assessments", "/predict/raw", {**raw, "scheduled_assessments": 3})]
+       ("more scores than assessments", "/predict/raw", {**raw, "scheduled_assessments": 3}),
+       ("last activity after the course end", "/predict/raw", {**raw, "last_active_day": 300}),
+       ("more active days than days until the last activity", "/predict/raw", {**raw, "last_active_day": 5}),
+       ("deadline clicks above total clicks", "/predict/raw", {**raw, "deadline_window_clicks": 2000}),
+       ("clicks without any active day", "/predict/raw", {**raw, "active_days": 0}),
+       ("activity without any login", "/predict/raw", {**raw, "logins": 0, "night_logins": 0})]
 checks = [{"case": n, "status": client.post(p, json=b).status_code} for n, p, b in bad]
 checks.append({"case": "unknown learner", "status": client.get("/learners/1").status_code})
 checks.append({"case": "malformed presentation code", "status": client.get(f"/learners/{int(some.id_student)}", params={"code_presentation": "2014X"}).status_code})
@@ -95,10 +100,46 @@ pd.DataFrame(checks)
 
 # %% [markdown]
 # ## 2. Training/serving consistency and latency
+# ### 2a. Raw counts → features
+# `/predict/raw` rebuilds the 10 model features from LMS counts. If its definitions differed from the training code,
+# learners would be scored on slightly different inputs (*training/serving skew*). To test this, the raw counts of 300
+# random active learners are recreated from the cleaned data and sent through the same function, and the result is
+# compared with the features the model was trained on.
+
+# %%
+from edtech import oulad
+seg = pd.read_parquet(C.PROCESSED / "learner_segments.parquet")
+asm = oulad.read_raw()["assessments"]
+dl = asm[(asm.assessment_type != "Exam") & asm.date.notna()]
+near = {k: {int(d) - j for d in g.date for j in (0, 1, 2)} for k, g in dl.groupby(["code_module", "code_presentation"])}
+rs = seg[seg.active_days > 0].sample(300, random_state=C.SEED)
+day = pd.read_parquet(C.INTERIM / "enrollment_day.parquet", columns=C.KEY + ["date", "clicks"]).merge(rs[C.KEY + ["module_presentation_length"]], on=C.KEY)
+day = day[(day.date >= 0) & (day.date <= day.module_presentation_length)]
+by_learner = {k: g for k, g in day.groupby(C.KEY)}
+raw_feats = []
+for _, r in rs.iterrows():
+    g, L, n_sub = by_learner[tuple(r[C.KEY])], int(r.module_presentation_length), int(r.submitted_assessments)
+    nd = near[(r.code_module, r.code_presentation)]
+    prof = S.RawActivityProfile(
+        course_length_days=L, active_days=g.date.nunique(), last_active_day=int(g.date.max()), total_clicks=int(g.clicks.sum()),
+        weekly_clicks=g.groupby(g.date // 7).clicks.sum().reindex(range(L // 7 + 1), fill_value=0).astype(int).tolist(),
+        deadline_window_clicks=int(g.clicks[g.date.isin(nd)].sum()), deadline_window_days=len(nd),
+        scheduled_assessments=int(r.scheduled_assessments), scores=[r.score_sum / n_sub] * n_sub if n_sub else [],
+        submissions_last_24h=round(r.last_minute_submission_share * n_sub), videos_started=int(r.videos_started),
+        videos_completed=int(r.videos_completed), forum_posts=int(r.forum_posts), logins=int(r.logins_total),
+        night_logins=round(r.night_login_share * r.logins_total))
+    raw_feats.append(S.features_from_raw(prof))
+FEATS = S.load_model().features()
+gap = (pd.DataFrame(raw_feats)[FEATS].to_numpy() - rs[FEATS].fillna(0).to_numpy())
+raw_agree = float(np.mean([o["segment_id"] == s for o, s in zip(S.predict_features(raw_feats), rs.segment_id)]))
+raw_check = {"learners": len(rs), "max_abs_feature_gap": float(np.abs(gap).max()), "segment_agreement": raw_agree}
+raw_check
+
+# %% [markdown]
+# ### 2b. Stored segments and latency
 # The API must reproduce exactly the segments stored by the training notebook.
 
 # %%
-seg = pd.read_parquet(C.PROCESSED / "learner_segments.parquet")
 sample = seg.sample(2000, random_state=C.SEED)
 payload = {"learners": sample[S.load_model().features()].fillna(0).round(10).to_dict("records")}
 t0 = time.time(); out = client.post("/predict/batch", json=payload).json(); dt = time.time() - t0
@@ -108,10 +149,11 @@ for _ in range(50):
     t1 = time.time(); client.post("/predict", json=examples["deadline-driven"]); lat.append(1000 * (time.time() - t1))
 serve = {"batch_2000_seconds": dt, "agreement_with_training_assignment": agree,
          "single_request_p50_ms": float(np.percentile(lat, 50)), "single_request_p95_ms": float(np.percentile(lat, 95))}
-U.save_metrics("m6_deploy", {**serve, "validation_checks": checks, "examples": res}); serve
+U.save_metrics("m6_deploy", {**serve, "raw_path_check": raw_check, "validation_checks": checks, "examples": res}); serve
 
 # %% [markdown]
-# Agreement is 100% on learners whose features are complete. Prediction is cheap (nearest centroid on 10 numbers), so a
+# Both paths agree with training: the raw-count endpoint rebuilds the same feature values, and the served segments
+# match the stored ones for every sampled learner. Prediction is cheap (nearest centroid on 10 numbers), so a
 # single free-tier instance comfortably serves an LMS with thousands of requests per hour.
 #
 # ## 3. Cloud deployment (free tier)

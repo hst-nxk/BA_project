@@ -18,6 +18,7 @@ import numpy as np, pandas as pd, matplotlib.pyplot as plt, joblib
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.metrics import classification_report, confusion_matrix, balanced_accuracy_score
+from scipy import stats
 from edtech import config as C, business as B, utils as U, viz as V
 pd.set_option("display.max_columns", 40); pd.set_option("display.width", 220); pd.set_option("display.max_colwidth", 120)
 
@@ -70,12 +71,20 @@ act = seg[seg.cluster >= 0]
 pct = act[SEL].rank(pct=True)
 rad = pct.groupby(act.persona).median().reindex([p for p in PERSONAS if p != "Non-starters"])
 ang = np.linspace(0, 2 * np.pi, len(SEL), endpoint=False).tolist(); ang += ang[:1]
-fig = plt.figure(figsize=(8, 8)); ax = fig.add_subplot(111, polar=True)
+fig = plt.figure(figsize=(9, 7.6)); ax = fig.add_subplot(111, polar=True)
 for p, row in rad.iterrows():
     v = row.tolist(); v += v[:1]
-    ax.plot(ang, v, color=V.PERSONA_COLORS[p], lw=2, label=p); ax.fill(ang, v, color=V.PERSONA_COLORS[p], alpha=0.08)
-ax.set_xticks(ang[:-1], [s.replace("_", "\n") for s in SEL], fontsize=8); ax.set_ylim(0, 1)
-ax.set_title("Behavioural fingerprint (median percentile rank)", pad=25); ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.2), ncol=2)
+    ax.plot(ang, v, color=V.PERSONA_COLORS[p], lw=2.2, label=p); ax.fill(ang, v, color=V.PERSONA_COLORS[p], alpha=0.08)
+ax.set_theta_offset(np.pi / 2); ax.set_theta_direction(-1)
+ax.set_xticks(ang[:-1], [s.replace("_", " ").replace("last minute", "last-minute").replace(" active span", "\n(active span)").replace(" submission share", "\nsubmission share")
+                         .replace(" day fraction", "-day\nfraction").replace(" click ratio", "\nclick ratio").replace(" completion rate", "\ncompletion rate")
+                         .replace(" login share", "-login\nshare").replace("per active day", "\nper active day").replace("posts per week", "posts\nper week")
+                         .replace("score scheduled", "score\n(scheduled)") for s in SEL], fontsize=11)
+for lab, a_ in zip(ax.get_xticklabels(), ang[:-1]):
+    lab.set_horizontalalignment("center" if abs(np.sin(a_)) < 0.1 else "left" if np.sin(a_) > 0 else "right")
+ax.set_ylim(0, 1); ax.set_yticks([0.25, 0.5, 0.75], ["25%", "50%", "75%"], fontsize=9); ax.tick_params(axis="x", pad=6)
+fig.suptitle("Behavioural fingerprint (median percentile rank among active learners)", y=1.0, fontsize=13, fontweight="bold")
+ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.2), ncol=3, fontsize=11)
 V.save(fig, "m6_radar"); plt.show()
 
 # %% [markdown]
@@ -117,10 +126,10 @@ U.save_table(dist.round(3), "m6_cohens_d"); top.round(2).sort_values(["persona",
 
 # %%
 cards = {
-    "Non-starters": "Registered but never opened the course materials in the course window. 88% withdraw; most never submit anything. The decision window is the first four weeks: reminders from day 10, a tutor-outreach priority list on day 28 (capacity permitting).",
+    "Non-starters": "Registered but never opened the course materials in the course window. 89% withdraw and almost none submits anything. The decision window is the first four weeks: reminders from day 10, a tutor-outreach priority list on day 28 (capacity permitting).",
     "At-risk Disengaged": "Started, then drifted away: active on ~3% of course days, last seen early (median recency 0.84 of the course), submit ~9% of assessments, median score 5/100. 65% withdraw, the rest fail — but they did start, so they can still be reached.",
     "Last-minute Crammers": "Active on ~14% of days, with study concentrated on deadline days (3.4x the uniform rate) and bursty weeks; a quarter of work is submitted in the final 24 h (median lead time under 3 hours) and night logins are more common. They submit most work (89%) and score 58 on average: half pass, a third fail - the most 'movable' group.",
-    "Consistent Achievers": "Study on ~40% of course days at an even pace, submit everything with a median 41 h to spare, complete ~76% of videos and post in forums. 90% pass, 22% with distinction.",
+    "Consistent Achievers": "Study on ~40% of course days at an even pace, submit everything with a median 41 h to spare, complete ~76% of videos and post in forums. 90% pass, a quarter of them with distinction.",
 }
 persona_cards = pd.DataFrame({"segment_id": order.index, "persona": PERSONAS, "description": [cards.get(p, "") for p in PERSONAS],
                               "share": kpi.share.values, "pass_rate": kpi.pass_rate.values, "at_risk_rate": kpi.at_risk_rate.values})
@@ -134,6 +143,7 @@ day = pd.read_parquet(C.INTERIM / "enrollment_day.parquet", columns=C.KEY + ["da
 day = day[day.date.between(-14, 266)].merge(seg[C.KEY + ["persona"]], on=C.KEY)
 day["week"] = day.date // 7
 wk = day.groupby(["persona", "week"]).clicks.sum().unstack(0).div(seg.persona.value_counts(), axis=1).fillna(0)
+U.save_table(wk.reindex(columns=PERSONAS, fill_value=0).round(2).reset_index(), "m6_weekly_clicks_by_persona")
 fig, ax = plt.subplots(figsize=(12, 4.5))
 for p in PERSONAS:
     if p in wk:
@@ -141,13 +151,22 @@ for p in PERSONAS:
 ax.axvline(0, color=V.TEXT2, ls=":", lw=1)
 ax.set(title="Weekly clicks per enrollment by persona (3-week moving average)", xlabel="course week (0 = start)", ylabel="clicks / enrollment")
 ax.legend(); V.save(fig, "m6_weekly_by_persona"); plt.show()
-first_month = wk.loc[0:3].mean().reindex(PERSONAS).round(1); first_month
+first_month = wk.loc[0:3].mean().reindex(PERSONAS).round(1)      # mean clicks per enrollment and week, weeks 0-3
+first_month
+
+# %%
+# When are learners last seen? (day of the last recorded activity, quartiles per persona)
+last_seen = act.groupby("persona").last_active_day.quantile([0.25, 0.5, 0.75]).unstack().reindex([p for p in PERSONAS if p != "Non-starters"])
+last_seen.columns = ["25% last seen by day", "50% last seen by day", "75% last seen by day"]
+U.save_table(last_seen.reset_index(), "m6_last_seen_day"); last_seen
 
 # %% [markdown]
 # Consistent Achievers are about three times as active as everyone else from **week 0** (~118 vs ~39 clicks per week
 # in the first month). At-risk Disengaged learners start the course *as active as the Crammers* and then fade within
-# ~10 weeks, while Crammers keep following the assessment calendar with sharp peaks. Month-1 volume alone therefore
-# separates Achievers and Non-starters, but not yet the two middle personas — which the early-warning model confirms.
+# ~10 weeks (half of them are last seen by day 41, three quarters by day 76), while Crammers keep following the
+# assessment calendar with sharp peaks. Month-1 volume alone therefore separates Achievers and Non-starters, but not yet
+# the two middle personas — which the early-warning model confirms. It also shows why an alert after 14 inactive days
+# matters: for most At-risk learners it fires within the first half of the course.
 #
 # ## 4. Early warning: predicting the segment from the first 28 days (Lecture 10 — classification)
 # The segmentation itself is retrospective (it uses the whole course). For intervention we need the segment *early*.
@@ -286,7 +305,7 @@ ax[0].grid(False); ax[0].set(title="Day-28 early warning: confusion matrix (2014
 imp = pd.Series(rf.feature_importances_, index=XCOLS).sort_values()
 ax[1].barh(imp.index, imp.values, color=V.CATEGORICAL[0], height=0.6); ax[1].set(title="Feature importance (random forest)")
 fig.tight_layout(); V.save(fig, "m6_early_warning"); plt.show()
-joblib.dump({"model": rf, "features": XCOLS}, C.MODELS / "early_warning_rf.joblib")
+_ = joblib.dump({"model": rf, "features": XCOLS}, C.MODELS / "early_warning_rf.joblib")
 
 # %% [markdown]
 # By day 28 the final segment is predictable well above chance (balanced accuracy ≈ 0.73 vs 0.25 for 4 classes),
@@ -295,9 +314,9 @@ joblib.dump({"model": rf, "features": XCOLS}, C.MODELS / "early_warning_rf.jobli
 # like Crammers — the difference appears when they stop coming back. Practical use: a cheap automated reminder to every
 # learner with no click by day 10 (it reaches all future Non-starters, but only about 57% of those flagged are real
 # Non-starters — see the timing table above); on day 28 (about 90% precise) the still-inactive learners form a
-# priority list for tutor outreach, served only as far as tutor capacity allows — section 7 shows that the optimal plan
-# spends the scarce tutor hours on Crammers first, and treat "predicted At-risk or Crammer with low early score" as a watch list re-scored weekly.
-# The model is a decision aid; tutors confirm before acting.
+# priority list for tutor outreach, served only as far as tutor capacity allows (section 7 shows that the optimal plan
+# spends the scarce tutor hours on Crammers first). Learners predicted At-risk, and predicted Crammers with a low early
+# score, form a watch list that is re-scored weekly. The model is a decision aid; tutors confirm before acting.
 #
 # **Leakage check result.** Without the three synthetic early inputs, balanced accuracy drops only from 0.734 to
 # 0.707, and At-risk Disengaged recall from 0.543 to 0.493. Most of the early signal therefore comes from real OULAD
@@ -321,6 +340,13 @@ U.save_table(recs, "m6_recommendations"); recs
 segk = kpi.reset_index(names="persona")[["persona", "pass_rate"]]
 ev = B.decision_tree_ev(segk)
 U.save_table(ev.round(3), "m6_decision_ev"); ev.round(3)
+
+# %%
+# The uplift assumed for every persona x intervention (base uplift x segment-fit multiplier), in percentage points
+um_base = B.segment_uplift_matrix(PERSONAS)
+um_table = (100 * um_base.pivot(index="persona", columns="intervention", values="uplift").reindex(PERSONAS)
+            [list(C.INTERVENTION_CATALOGUE)]).round(1)
+U.save_table(um_table.reset_index(), "m6_uplift_assumptions"); um_table
 
 # %%
 fig, ax = plt.subplots(figsize=(9, 4.5))
@@ -392,10 +418,8 @@ print(f"Shadow price of a tutor hour: {60 * sp['tutor_minutes']:.3f} extra passe
 # %%
 # Benchmark: segment-blind policy (tutor call to random learners until budget or capacity runs out)
 n_blind = min(60_000 / 35, 600 * 60 / 45)
-um = B.segment_uplift_matrix(list(cohort))
-avg_u = sum(cohort[p] * um[(um.persona == p) & (um.intervention == "tutor_outreach_call")].uplift.iloc[0] for p in cohort) / sum(cohort.values())
-blind = {"learners": n_blind, "extra_passes": n_blind * avg_u, "spend": n_blind * 35}
-blind["cost_per_extra_pass"] = blind["spend"] / blind["extra_passes"]
+blind_cpp = B.blind_cost_per_pass(cohort, B.segment_uplift_matrix(list(cohort)))
+blind = {"learners": n_blind, "extra_passes": n_blind * 35 / blind_cpp, "spend": n_blind * 35, "cost_per_extra_pass": blind_cpp}
 kpi_cmp = pd.DataFrame([{"policy": "segment-blind tutor calls", **blind},
                         {"policy": "segment-targeted LP", "learners": float(alloc.learners_allocated.sum()),
                          "extra_passes": opt["expected_extra_passes"], "spend": opt["spend"],
@@ -409,7 +433,72 @@ U.save_table(kpi_cmp, "m6_policy_comparison"); kpi_cmp
 # tutor calls cost more than a pass is worth. Options whose expected value is below their cost (e.g., any paid support
 # for Consistent Achievers) are excluded from the LP. The shadow prices show which constraint binds: an extra tutor hour or
 # extra dollar is worth the reported number of additional passes, guiding whether to buy tutor time or budget first.
-# All uplifts are assumptions; the recommended next step is an A/B test per segment to replace them with estimates.
+#
+# ### How much does the plan depend on the assumed uplifts?
+# All uplifts are planning assumptions, so the conclusions are tested in two ways:
+# 1. **All uplifts too high or too low together** — scale every uplift by 0.5 … 1.5.
+# 2. **Each uplift wrong on its own** — 1,000 random scenarios in which every persona × intervention uplift is
+#    multiplied by an independent factor between 0.5 and 1.5.
+
+# %%
+um0 = B.segment_uplift_matrix(list(cohort))
+def plan(uplifts):
+    o = B.optimise_allocation(cohort, 60_000, 600, uplifts=uplifts)
+    a = o["allocation"].assign(hours=lambda d: d.learners_allocated * d.tutor_minutes / 60)
+    top = a.sort_values("hours").iloc[-1]
+    return {"extra_passes": o["expected_extra_passes"], "spend": o["spend"], "targeted_cost_per_pass": o["spend"] / o["expected_extra_passes"],
+            "blind_cost_per_pass": B.blind_cost_per_pass(cohort, uplifts),
+            "main_use_of_tutor_time": f"{top.persona}: {top.intervention}" if top.hours > 0 else "none"}
+scaled = pd.DataFrame([{"uplift_scale": k, **plan(um0.assign(uplift=um0.uplift * k))} for k in (0.5, 0.75, 1.0, 1.25, 1.5)])
+scaled["blind_vs_targeted"] = scaled.blind_cost_per_pass / scaled.targeted_cost_per_pass
+U.save_table(scaled.round(2), "m6_uplift_scaling"); scaled.round(2)
+
+# %%
+rng = np.random.default_rng(C.SEED)
+draws = pd.DataFrame([plan(um0.assign(uplift=um0.uplift * rng.uniform(0.5, 1.5, len(um0)))) for _ in range(1000)])
+ratio = draws.blind_cost_per_pass / draws.targeted_cost_per_pass
+use = draws.main_use_of_tutor_time.value_counts(normalize=True)
+uplift_mc = {"draws": len(draws), "blind_vs_targeted_median": float(ratio.median()), "blind_vs_targeted_p05": float(ratio.quantile(.05)),
+             "blind_vs_targeted_p95": float(ratio.quantile(.95)), "blind_vs_targeted_min": float(ratio.min()),
+             "main_use_of_tutor_time": use.round(3).to_dict()}
+U.save_table(use.round(3).rename("share_of_scenarios").reset_index(), "m6_uplift_scenarios")
+print(f"segment-blind calls cost {ratio.median():.1f}x the targeted plan per extra pass (5th-95th percentile {ratio.quantile(.05):.1f}-{ratio.quantile(.95):.1f}, minimum {ratio.min():.1f})")
+use
+
+# %%
+fig, ax = plt.subplots(1, 2, figsize=(14, 4.2))
+ax[0].hist(ratio, bins=40, color=V.CATEGORICAL[0]); ax[0].axvline(1, color=V.TEXT2, ls=":", lw=1)
+ax[0].set(title="Cost per extra pass: segment-blind ÷ targeted (1,000 scenarios)", xlabel="ratio (1 = no advantage)", ylabel="scenarios", xlim=(0, None))
+lab_ = [x.replace("_", " ") for x in use.index[::-1]]
+ax[1].barh(lab_, use.values[::-1], color=V.CATEGORICAL[2], height=0.6)
+for i, v in enumerate(use.values[::-1]): ax[1].text(v + 0.01, i, f"{v:.0%}", va="center")
+ax[1].set(title="Where most tutor time goes in the optimal plan", xlabel="share of scenarios", xlim=(0, max(use) + 0.1)); ax[1].grid(axis="y", visible=False)
+fig.tight_layout(); V.save(fig, "m6_uplift_robustness"); plt.show()
+
+# %% [markdown]
+# **What is robust and what is not.** Targeting itself is robust: in every scenario the segment-blind calls cost
+# clearly more per extra pass than the targeted plan, and scaling all uplifts together leaves the allocation of tutor
+# time unchanged. *Who* gets the scarce tutor hours is not settled by assumptions: Crammer coaching is the best use in
+# about half of the scenarios, and tutor calls to At-risk Disengaged learners are the main alternative. An A/B test should
+# therefore compare these two first; its estimates then replace the assumed uplifts in this notebook.
+#
+# ### How large must that A/B test be?
+# Two arms per segment: the tutor-time option against the automated nudge that every learner can get anyway. The table
+# gives the learners needed **per arm** to detect the assumed difference in pass rate, and half of it, with 80% power
+# (two-sided test of two proportions, α = 0.05).
+
+# %%
+def n_per_arm(p1, p2, alpha=0.05, power=0.80):
+    z = stats.norm.ppf(1 - alpha / 2) + stats.norm.ppf(power)
+    return int(np.ceil(z ** 2 * (p1 * (1 - p1) + p2 * (1 - p2)) / (p1 - p2) ** 2))
+base_p = kpi.pass_rate; um_ = um_base.set_index(["persona", "intervention"]).uplift
+ab = []
+for persona, option in [("Last-minute Crammers", "study_plan_coaching"), ("At-risk Disengaged", "tutor_outreach_call"), ("Non-starters", "tutor_outreach_call")]:
+    nudge = base_p[persona] + um_[persona, "automated_nudges"]
+    diff = um_[persona, option] - um_[persona, "automated_nudges"]
+    ab.append({"persona": persona, "option_tested_against_nudge": option, "assumed_difference_pp": round(100 * diff, 1),
+               "n_per_arm": n_per_arm(nudge, nudge + diff), "n_per_arm_if_effect_is_half": n_per_arm(nudge, nudge + diff / 2)})
+ab = pd.DataFrame(ab); U.save_table(ab, "m6_ab_test_sample_size"); ab
 
 # %%
 personas_json = {
@@ -424,4 +513,5 @@ U.save_metrics("m6", {"kpi": kpi.reset_index(names="persona").to_dict("records")
                       "early_warning_balanced_accuracy": ew_bacc, "early_warning_leakage_check": ew_check.to_dict(), "early_warning_ci": ew_ci_tab.to_dict("records"), "pass_rate_ci": pass_ci.to_dict("records"), "early_warning_report": rep.reset_index(names="class").to_dict("records"),
                       "decision_ev": ev.round(3).to_dict("records"), "lp": {k: v for k, v in opt.items() if k != "allocation"},
                       "lp_allocation": alloc.to_dict("records"), "policy_comparison": kpi_cmp.to_dict("records"),
+                      "uplift_scaling": scaled.round(4).to_dict("records"), "uplift_scenarios": uplift_mc,
                       "first_month_clicks": first_month.to_dict(), "cohort_2014J": cohort})
