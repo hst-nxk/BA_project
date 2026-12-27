@@ -170,7 +170,7 @@ U.save_table(last_seen.reset_index(), "m6_last_seen_day"); last_seen
 #
 # ## 4. Early warning: predicting the segment from the first 28 days (Lecture 10 — classification)
 # The segmentation itself is retrospective (it uses the whole course). For intervention we need the segment *early*.
-# We train a classifier whose inputs are only facts known on **day 28**, and whose label is the final segment.
+# We train a classifier whose inputs come from the **first 28 days**, and whose label is the final segment.
 
 # %%
 d28 = pd.read_parquet(C.INTERIM / "enrollment_day.parquet")
@@ -363,10 +363,10 @@ ax.legend(); V.save(fig, "m6_ev_sensitivity"); plt.show()
 # Disengaged (large room to improve), but has negative expected value for Consistent Achievers, who pass anyway.
 #
 # ## 7. Optimal allocation of a support budget (Lecture 3.2 — linear programming)
-# **Decision variables** x(s, i) = learners of segment s receiving intervention i.
+# **Decision variables** x(s, i) = enrollments of segment s receiving intervention i.
 # **Objective** maximise expected additional passes Σ x(s,i)·u(s,i).
 # **Constraints** Σ x·cost ≤ budget; Σ x·tutor minutes ≤ tutor capacity; Σᵢ x(s,i) ≤ size of segment s; x ≥ 0.
-# Planning case: the incoming 2014J cohort (11,260 enrollments), budget USD 60,000, 600 tutor hours.
+# Planning case: the incoming 2014J cohort (11,260 enrollments), budget USD 60,000, 600 tutor hours. A learner who takes two modules can receive support in each of them.
 
 # %%
 cohort = seg[seg.split == "monitor"].persona.value_counts().to_dict()

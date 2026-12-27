@@ -149,7 +149,7 @@ Every synthetically generated field and every engineered feature. `L` = module_p
 | pre_course_clicks_28 | OULAD derived | int | clicks | >= 0 | Clicks on days -30..-1. | Only facts known at the end of day 27. | early-warning input |
 | early_submissions / early_score | OULAD derived | int / float | count / points | >= 0 / 0..100, -1 = no early mark | Assessments due and submitted by day 27; their mean mark. | Only facts known at the end of day 27. | early-warning input |
 | early_recency | OULAD derived | int | days | 0..28 | 27 - last active day; 28 if no activity yet. | Only facts known at the end of day 27. | early-warning input |
-| early_logins / early_video_rate / early_night | Synthetic aggregate | int / float / float | sessions / share / share | >= 0 / 0..1 / 0..1 | Sessions on days 0-27, their video completion ratio and night share. | Only facts known at the end of day 27. | early-warning input |
+| early_logins / early_video_rate / early_night | Synthetic aggregate | int / float / float | sessions / share / share | >= 0 / 0..1 / 0..1 | Sessions on days 0-27, their video completion ratio and night share. | Simulated from habits of the whole course, so it can contain information from after day 27 (leakage check in notebook 05b). | early-warning input |
 
 ## Notes
 

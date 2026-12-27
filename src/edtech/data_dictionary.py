@@ -169,7 +169,9 @@ for c, src, dt, u, v, logic in [
     ("early_recency", D_, "int", "days", "0..28", "27 - last active day; 28 if no activity yet."),
     ("early_logins / early_video_rate / early_night", SA, "int / float / float", "sessions / share / share", ">= 0 / 0..1 / 0..1", "Sessions on days 0-27, their video completion ratio and night share."),
 ]:
-    add(T, c, src, dt, u, v, logic, "Only facts known at the end of day 27.", "early-warning input")
+    known = ("Simulated from habits of the whole course, so it can contain information from after day 27 (leakage check in notebook 05b)."
+             if src == SA else "Only facts known at the end of day 27.")
+    add(T, c, src, dt, u, v, logic, known, "early-warning input")
 
 
 NOTES = [

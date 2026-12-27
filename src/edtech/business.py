@@ -160,8 +160,10 @@ def optimise_allocation(seg_sizes: dict[str, int], budget: float, tutor_hours: f
                         value: float = C.VALUE_OF_RETAINED_LEARNER, uplifts: pd.DataFrame | None = None) -> dict:
     """max sum x_{s,i} * uplift_{s,i}  s.t. budget, tutor minutes, sum_i x_{s,i} <= n_s, x >= 0.
 
+    The unit is the enrollment: ``seg_sizes`` counts enrollments and each of them gets at most one intervention, so a
+    learner who takes two modules can receive support in each of them.
     Only options with uplift x value >= cost (non-negative expected net value) are eligible.
-    The allocation is solved in whole learners (MILP); the LP relaxation supplies the shadow prices.
+    The allocation is solved in whole numbers (MILP); the LP relaxation supplies the shadow prices.
     ``uplifts``: alternative uplift assumptions in the format of ``segment_uplift_matrix`` (sensitivity analysis).
     """
     um = segment_uplift_matrix(list(seg_sizes)) if uplifts is None else uplifts
@@ -177,7 +179,7 @@ def optimise_allocation(seg_sizes: dict[str, int], budget: float, tutor_hours: f
     A, b = np.vstack(A), np.array(b, dtype=float)
     # continuous LP: gives the shadow prices (sensitivity analysis, Lecture 3.2)
     res = linprog(c, A_ub=A, b_ub=b, bounds=[(0, None)] * n, method="highs")
-    # integer programme: learners are whole people, so the allocation itself is solved exactly in integers
+    # integer programme: an enrollment cannot be split, so the allocation itself is solved exactly in integers
     mip = milp(c, constraints=LinearConstraint(A, -np.inf, b), integrality=np.ones(n), bounds=Bounds(0, np.inf),
                options={"mip_rel_gap": 0.0})
     um["learners_allocated"] = np.round(mip.x) if mip.success else np.floor(res.x + 1e-6)

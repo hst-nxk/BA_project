@@ -47,7 +47,7 @@ print("Project folder:", C.ROOT.name)
 # |---|---|---|
 # | Engagement score (0–100) | 100 × (0.30·pct(active-day fraction) + 0.20·pct(logins/week) + 0.20·video completion + 0.20·submission rate + 0.10·pct(forum posts/week)) | ↑ |
 # | At-risk learner rate | share of enrollments ending *Fail* or *Withdrawn* (outcome, never a model input) | ↓ |
-# | Intervention cost | Σ learners × unit cost of the intervention they receive (catalogue below) | minimise per extra pass |
+# | Intervention cost | Σ supported enrollments × unit cost of the intervention they receive (catalogue below) | minimise per extra pass |
 # | Cost per additional pass | intervention cost ÷ expected additional passes | ↓ |
 # | Segment coverage | share of learners with a confident segment assignment | ↑ |
 
